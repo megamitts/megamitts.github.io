@@ -1,0 +1,1501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KARAKURI SURRÉALISTE N° 7 — Dadaist Paper Automaton</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 42%, #e6e6e2 0%, #cfcfca 60%, #b4b4ae 100%);
+      font-family: "Courier New", Courier, monospace;
+      color: #1e1e1c;
+    }
+
+    #canvas-wrap {
+      position: fixed;
+      inset: 0;
+      cursor: grab;
+    }
+
+    #canvas-wrap:active {
+      cursor: grabbing;
+    }
+
+    #canvas-wrap.pointer-hover {
+      cursor: pointer;
+    }
+
+    /* Editorial / Dada Paper Exhibition HUD */
+    .placard {
+      position: fixed;
+      top: 22px;
+      left: 24px;
+      max-width: 340px;
+      background: rgba(244, 244, 240, 0.88);
+      border: 1.5px solid #262624;
+      box-shadow: 4px 4px 0px rgba(30, 30, 28, 0.16);
+      padding: 14px 16px;
+      pointer-events: none;
+      backdrop-filter: blur(4px);
+    }
+
+    .placard::before {
+      content: "✂ - - - - - - - - - - - - - - - - - - -";
+      display: block;
+      font-size: 9px;
+      letter-spacing: 1px;
+      color: #6e6e6a;
+      margin-bottom: 6px;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+
+    .placard h1 {
+      margin: 0 0 4px 0;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 1.8px;
+      text-transform: uppercase;
+    }
+
+    .placard .sub {
+      font-size: 11px;
+      line-height: 1.45;
+      color: #464642;
+      margin: 0;
+    }
+
+    .placard .meta {
+      margin-top: 8px;
+      padding-top: 7px;
+      border-top: 1px dashed #8a8a85;
+      font-size: 10px;
+      letter-spacing: 0.6px;
+      color: #555550;
+    }
+
+    .controls {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      background: rgba(244, 244, 240, 0.92);
+      border: 1.5px solid #262624;
+      box-shadow: 4px 4px 0px rgba(30, 30, 28, 0.18);
+      padding: 10px 14px;
+      backdrop-filter: blur(4px);
+    }
+
+    button {
+      appearance: none;
+      background: #f2f2ee;
+      color: #1c1c1a;
+      border: 1.5px solid #262624;
+      padding: 7px 13px;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 1.1px;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: transform 0.08s ease, background 0.15s ease, color 0.15s ease;
+    }
+
+    button:hover {
+      background: #deded8;
+    }
+
+    button:active {
+      transform: translate(1px, 1px);
+    }
+
+    button.active {
+      background: #222220;
+      color: #f4f4f0;
+    }
+
+    .slider-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 6px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      color: #363632;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 88px;
+      height: 2px;
+      background: #262624;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 11px;
+      height: 15px;
+      background: #f2f2ee;
+      border: 1.5px solid #262624;
+      cursor: pointer;
+    }
+
+    .corner-mark {
+      position: fixed;
+      top: 22px;
+      right: 24px;
+      font-size: 10px;
+      letter-spacing: 1.4px;
+      color: #4b4b47;
+      text-align: right;
+      pointer-events: none;
+      line-height: 1.6;
+    }
+
+    @media (max-width: 640px) {
+      .placard { max-width: calc(100vw - 32px); left: 16px; top: 14px; padding: 10px 12px; }
+      .corner-mark { display: none; }
+      .controls { width: calc(100vw - 24px); bottom: 14px; gap: 6px; padding: 8px 10px; }
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+
+  <div class="placard">
+    <h1>Karakuri Surréaliste N° 7</h1>
+    <p class="sub">
+      Folded-cardstock kinetic sculpture with exposed paper gears, slider-crank linkages, and spring-loaded Kamikara wings.
+    </p>
+    <div class="meta">
+      DRAG: ORBIT &nbsp;|&nbsp; SCROLL: ZOOM<br />
+      CLICK PLUNGER OR [SPACE]: ACTUATE SPRING
+    </div>
+  </div>
+
+  <div class="corner-mark">
+    ⊕ SCALE 1:1 / MONOCHROME<br />
+    PLIEZ &amp; DÉCLENCHEZ<br />
+    REF. DADA-1924 / KAMIKARA
+  </div>
+
+  <div class="controls">
+    <button id="btn-pop">Actuate Spring [Space]</button>
+    <button id="btn-crank" class="active">Crank: Auto</button>
+    <div class="slider-group">
+      <label for="speed-slider">RPM</label>
+      <input id="speed-slider" type="range" min="0" max="2.5" step="0.05" value="1.0" />
+    </div>
+    <button id="btn-reset">Reset View</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+    // =========================================================================
+    // 1. SCENE, CAMERA, RENDERER & STUDIO LIGHTING
+    // =========================================================================
+    const container = document.getElementById("canvas-wrap");
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xd6d6d1);
+    scene.fog = new THREE.Fog(0xd6d6d1, 14, 30);
+
+    const camera = new THREE.PerspectiveCamera(
+      38,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      60
+    );
+    const defaultCamPos = new THREE.Vector3(3.9, 3.6, 6.9);
+    const defaultTarget = new THREE.Vector3(0, 2.05, 0);
+    camera.position.copy(defaultCamPos);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: "high-performance"
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.04;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.target.copy(defaultTarget);
+    controls.minDistance = 3.2;
+    controls.maxDistance = 14;
+    controls.maxPolarAngle = Math.PI * 0.495;
+
+    // Gallery-grade monochrome lighting for crisp paper folds & contact shadows
+    const hemiLight = new THREE.HemisphereLight(0xf6f6f2, 0x5c5c58, 0.85);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.85);
+    keyLight.position.set(5.5, 9.2, 6.2);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 24;
+    keyLight.shadow.camera.left = -4.8;
+    keyLight.shadow.camera.right = 4.8;
+    keyLight.shadow.camera.top = 5.8;
+    keyLight.shadow.camera.bottom = -2.5;
+    keyLight.shadow.bias = -0.0004;
+    keyLight.shadow.normalBias = 0.018;
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0xe4e4e0, 0.55);
+    fillLight.position.set(-6.0, 4.0, -3.5);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xffffff, 0.45);
+    rimLight.position.set(0.5, 5.0, -6.5);
+    scene.add(rimLight);
+
+    // Seamless matte studio floor receiving soft paper shadows
+    const floorGeo = new THREE.CircleGeometry(18, 64);
+    floorGeo.rotateX(-Math.PI / 2);
+    const floorMat = new THREE.ShadowMaterial({ opacity: 0.24 });
+    const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+    floorMesh.receiveShadow = true;
+    scene.add(floorMesh);
+
+    // =========================================================================
+    // 2. PROCEDURAL PAPER TEXTURES & DADA / SURREALIST ARTWORK
+    // =========================================================================
+    function createCardstockTextures() {
+      const size = 512;
+      const colorCanvas = document.createElement("canvas");
+      colorCanvas.width = size;
+      colorCanvas.height = size;
+      const cCtx = colorCanvas.getContext("2d");
+
+      const bumpCanvas = document.createElement("canvas");
+      bumpCanvas.width = size;
+      bumpCanvas.height = size;
+      const bCtx = bumpCanvas.getContext("2d");
+
+      cCtx.fillStyle = "#ffffff";
+      cCtx.fillRect(0, 0, size, size);
+      bCtx.fillStyle = "#808080";
+      bCtx.fillRect(0, 0, size, size);
+
+      // Paper grain speckle
+      const imgData = cCtx.getImageData(0, 0, size, size);
+      const bImgData = bCtx.getImageData(0, 0, size, size);
+      for (let i = 0; i < imgData.data.length; i += 4) {
+        const n = (Math.random() - 0.5) * 14;
+        const v = Math.max(225, Math.min(255, 248 + n));
+        imgData.data[i] = v;
+        imgData.data[i + 1] = v;
+        imgData.data[i + 2] = v - 1;
+        const bv = Math.max(90, Math.min(165, 128 + n * 2.2));
+        bImgData.data[i] = bv;
+        bImgData.data[i + 1] = bv;
+        bImgData.data[i + 2] = bv;
+      }
+      cCtx.putImageData(imgData, 0, 0);
+      bCtx.putImageData(bImgData, 0, 0);
+
+      // Microscopic paper fibers
+      for (let i = 0; i < 2400; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const len = 2 + Math.random() * 6;
+        const ang = Math.random() * Math.PI * 2;
+        const tone = Math.random() > 0.5 ? "rgba(215,215,210,0.38)" : "rgba(255,255,255,0.45)";
+        cCtx.strokeStyle = tone;
+        cCtx.lineWidth = 0.7;
+        cCtx.beginPath();
+        cCtx.moveTo(x, y);
+        cCtx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+        cCtx.stroke();
+
+        bCtx.strokeStyle = Math.random() > 0.5 ? "rgba(165,165,165,0.3)" : "rgba(95,95,95,0.3)";
+        bCtx.lineWidth = 0.7;
+        bCtx.beginPath();
+        bCtx.moveTo(x, y);
+        bCtx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+        bCtx.stroke();
+      }
+
+      const colorTex = new THREE.CanvasTexture(colorCanvas);
+      colorTex.wrapS = colorTex.wrapT = THREE.RepeatWrapping;
+      colorTex.repeat.set(2, 2);
+
+      const bumpTex = new THREE.CanvasTexture(bumpCanvas);
+      bumpTex.wrapS = bumpTex.wrapT = THREE.RepeatWrapping;
+      bumpTex.repeat.set(2, 2);
+
+      return { colorTex, bumpTex };
+    }
+
+    const { colorTex: paperFiberTex, bumpTex: paperBumpTex } = createCardstockTextures();
+
+    // Shared cardstock material cache
+    function makePaperMaterial(hexColor, extra = {}) {
+      return new THREE.MeshStandardMaterial({
+        color: hexColor,
+        map: extra.map || paperFiberTex,
+        bumpMap: paperBumpTex,
+        bumpScale: 0.007,
+        roughness: 0.9,
+        metalness: 0.02,
+        side: extra.side || THREE.FrontSide,
+        ...extra
+      });
+    }
+
+    const MAT = {
+      ivory: makePaperMaterial(0xf3f3ef),
+      lightGrey: makePaperMaterial(0xd7d7d2),
+      midGrey: makePaperMaterial(0xa4a49f),
+      slateGrey: makePaperMaterial(0x666662),
+      charcoal: makePaperMaterial(0x282826),
+      inkBlack: makePaperMaterial(0x161614),
+      pewterPin: new THREE.MeshStandardMaterial({
+        color: 0x5c5c58,
+        roughness: 0.45,
+        metalness: 0.35
+      }),
+      edgeLine: new THREE.LineBasicMaterial({
+        color: 0x2a2a28,
+        transparent: true,
+        opacity: 0.24
+      }),
+      edgeLineLight: new THREE.LineBasicMaterial({
+        color: 0xf4f4f0,
+        transparent: true,
+        opacity: 0.22
+      }),
+      scoredDash: new THREE.LineDashedMaterial({
+        color: 0x3a3a37,
+        dashSize: 0.08,
+        gapSize: 0.05,
+        transparent: true,
+        opacity: 0.65
+      })
+    };
+
+    // Printed Duchamp Rotorelief spiral texture
+    function createRotoreliefTexture() {
+      const size = 512;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+
+      ctx.fillStyle = "#f2f2ee";
+      ctx.fillRect(0, 0, size, size);
+
+      const cx = size / 2;
+      const cy = size / 2;
+
+      // Eccentric nested circles + optical contrast rings (Duchamp homage)
+      const rings = 11;
+      for (let i = rings; i >= 1; i--) {
+        const t = i / rings;
+        const r = t * 238;
+        const offsetX = Math.sin(i * 0.55) * (1 - t) * 28;
+        const offsetY = Math.cos(i * 0.55) * (1 - t) * 28;
+
+        ctx.beginPath();
+        ctx.arc(cx + offsetX, cy + offsetY, r, 0, Math.PI * 2);
+        ctx.fillStyle = i % 2 === 0 ? "#1b1b19" : "#ededE8";
+        ctx.fill();
+      }
+
+      // Crosshair & rim typography
+      ctx.strokeStyle = "#8c8c86";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, 246, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    // Printed Surrealist Eye engraving texture
+    function createSurrealistEyeTexture() {
+      const size = 512;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+
+      ctx.fillStyle = "#f2f2ee";
+      ctx.fillRect(0, 0, size, size);
+
+      const cx = size / 2;
+      const cy = size / 2;
+
+      // Fine engraved sclera shading
+      ctx.strokeStyle = "rgba(40,40,38,0.22)";
+      ctx.lineWidth = 1.2;
+      for (let y = 0; y < size; y += 7) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(size, y);
+        ctx.stroke();
+      }
+
+      // Outer iris ring
+      ctx.beginPath();
+      ctx.arc(cx, cy, 130, 0, Math.PI * 2);
+      ctx.fillStyle = "#d0d0ca";
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = "#1c1c1a";
+      ctx.stroke();
+
+      // Radial iris hatching
+      for (let a = 0; a < Math.PI * 2; a += Math.PI / 36) {
+        const r1 = 52;
+        const r2 = 124;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+        ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+        ctx.strokeStyle = a % (Math.PI / 9) < 0.05 ? "#1c1c1a" : "#555550";
+        ctx.lineWidth = a % (Math.PI / 9) < 0.05 ? 2.5 : 1.1;
+        ctx.stroke();
+      }
+
+      // Pupil
+      ctx.beginPath();
+      ctx.arc(cx, cy, 48, 0, Math.PI * 2);
+      ctx.fillStyle = "#141412";
+      ctx.fill();
+
+      // Paper-cut specular reflection crescent
+      ctx.beginPath();
+      ctx.arc(cx - 18, cy - 16, 13, 0, Math.PI * 2);
+      ctx.fillStyle = "#f4f4f0";
+      ctx.fill();
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    // Printed Dada collage plinth & label texture
+    function createDadaPlaqueTexture(lines, invert = false) {
+      const w = 512;
+      const h = 256;
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+
+      ctx.fillStyle = invert ? "#222220" : "#f0f0ec";
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle fibers
+      ctx.fillStyle = invert ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.04)";
+      for (let i = 0; i < 600; i++) {
+        ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+      }
+
+      // Technical drafting border + dashed fold marks
+      ctx.strokeStyle = invert ? "#b4b4ae" : "#262624";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(14, 14, w - 28, h - 28);
+
+      ctx.setLineDash([10, 8]);
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(28, 44);
+      ctx.lineTo(w - 28, 44);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Registration target
+      ctx.beginPath();
+      ctx.arc(w - 42, 29, 8, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(w - 54, 29);
+      ctx.lineTo(w - 30, 29);
+      ctx.moveTo(w - 42, 17);
+      ctx.lineTo(w - 42, 41);
+      ctx.stroke();
+
+      // Dadaist typography
+      ctx.fillStyle = invert ? "#f2f2ee" : "#1a1a18";
+      ctx.font = "bold 40px 'Courier New', monospace";
+      ctx.fillText(lines[0] || "", 32, 112);
+
+      ctx.font = "bold 24px 'Courier New', monospace";
+      ctx.fillStyle = invert ? "#c8c8c2" : "#484844";
+      ctx.fillText(lines[1] || "", 32, 158);
+
+      ctx.font = "18px 'Courier New', monospace";
+      ctx.fillText(lines[2] || "", 32, 204);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    // =========================================================================
+    // 3. PAPERCRAFT GEOMETRY FACTORIES
+    // =========================================================================
+    function addCrispEdges(mesh, lightEdge = false) {
+      const edges = new THREE.EdgesGeometry(mesh.geometry, 26);
+      const line = new THREE.LineSegments(edges, lightEdge ? MAT.edgeLineLight : MAT.edgeLine);
+      mesh.add(line);
+      return mesh;
+    }
+
+    function normalizeExtrudeUVs(geometry, minX, maxX, minY, maxY) {
+      const pos = geometry.attributes.position;
+      const uv = geometry.attributes.uv;
+      const dx = maxX - minX || 1;
+      const dy = maxY - minY || 1;
+      for (let i = 0; i < pos.count; i++) {
+        uv.setXY(i, (pos.getX(i) - minX) / dx, (pos.getY(i) - minY) / dy);
+      }
+      uv.needsUpdate = true;
+    }
+
+    function makePaperExtrude(shape, depth = 0.045, material = MAT.ivory, options = {}) {
+      const geom = new THREE.ExtrudeGeometry(shape, {
+        depth,
+        bevelEnabled: true,
+        bevelThickness: 0.0035,
+        bevelSize: 0.0035,
+        bevelSegments: 1,
+        curveSegments: options.curveSegments || 36
+      });
+      if (options.centerZ !== false) {
+        geom.translate(0, 0, -depth / 2);
+      }
+      if (options.uvBounds) {
+        const [minX, maxX, minY, maxY] = options.uvBounds;
+        normalizeExtrudeUVs(geom, minX, maxX, minY, maxY);
+      }
+      const mesh = new THREE.Mesh(geom, material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      if (options.edges !== false) {
+        addCrispEdges(mesh, options.lightEdge || false);
+      }
+      return mesh;
+    }
+
+    function makePaperBox(w, h, d, material = MAT.ivory, lightEdge = false) {
+      const geom = new THREE.BoxGeometry(w, h, d);
+      const mesh = new THREE.Mesh(geom, material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      addCrispEdges(mesh, lightEdge);
+      return mesh;
+    }
+
+    // Split-pin paper fastener (brad) used at mechanical joints
+    function makePaperPin(radius = 0.045, length = 0.09) {
+      const group = new THREE.Group();
+      const shaft = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius * 0.55, radius * 0.55, length, 14),
+        MAT.pewterPin
+      );
+      shaft.rotation.x = Math.PI / 2;
+      shaft.castShadow = true;
+
+      const capF = new THREE.Mesh(
+        new THREE.CylinderGeometry(radius, radius * 1.08, 0.018, 16),
+        MAT.pewterPin
+      );
+      capF.rotation.x = Math.PI / 2;
+      capF.position.z = length * 0.5;
+      capF.castShadow = true;
+
+      const capB = capF.clone();
+      capB.position.z = -length * 0.5;
+
+      group.add(shaft, capF, capB);
+      return group;
+    }
+
+    // Toothed paper gear with circular spoke cutouts
+    function makePaperGear(teeth, pitchRadius, thickness = 0.055, material = MAT.ivory, spokes = 5) {
+      const m = (2 * pitchRadius) / teeth;
+      const rOuter = pitchRadius + 0.85 * m;
+      const rInner = Math.max(0.1, pitchRadius - 1.05 * m);
+      const step = (Math.PI * 2) / teeth;
+
+      const shape = new THREE.Shape();
+      for (let i = 0; i < teeth; i++) {
+        const c = i * step;
+        const pts = [
+          [c - 0.48 * step, rInner],
+          [c - 0.24 * step, rInner],
+          [c - 0.13 * step, rOuter],
+          [c + 0.13 * step, rOuter],
+          [c + 0.24 * step, rInner],
+          [c + 0.48 * step, rInner]
+        ];
+        pts.forEach(([ang, rad], idx) => {
+          const x = Math.cos(ang) * rad;
+          const y = Math.sin(ang) * rad;
+          if (i === 0 && idx === 0) shape.moveTo(x, y);
+          else shape.lineTo(x, y);
+        });
+      }
+      shape.closePath();
+
+      // Center axle hole
+      const axleHole = new THREE.Path();
+      axleHole.absarc(0, 0, pitchRadius * 0.17, 0, Math.PI * 2, true);
+      shape.holes.push(axleHole);
+
+      // Decorative paper-cutout holes
+      if (spokes > 0 && pitchRadius > 0.25) {
+        const holeRingR = pitchRadius * 0.52;
+        const holeR = pitchRadius * 0.17;
+        for (let s = 0; s < spokes; s++) {
+          const a = (s / spokes) * Math.PI * 2;
+          const hole = new THREE.Path();
+          hole.absarc(Math.cos(a) * holeRingR, Math.sin(a) * holeRingR, holeR, 0, Math.PI * 2, true);
+          shape.holes.push(hole);
+        }
+      }
+
+      return makePaperExtrude(shape, thickness, material, { curveSegments: 20 });
+    }
+
+    // =========================================================================
+    // 4. ASSEMBLING THE KARAKURI AUTOMATON
+    // =========================================================================
+    const root = new THREE.Group();
+    scene.add(root);
+
+    const interactiveTargets = [];
+
+    // -------------------------------------------------------------------------
+    // A. THE FOLDED PLINTH & CUTAWAY MECHANISM BOX (y: 0 -> 1.12)
+    // -------------------------------------------------------------------------
+    const plinthGroup = new THREE.Group();
+    root.add(plinthGroup);
+
+    const pW = 5.0;
+    const pH = 1.12;
+    const pD = 3.2;
+    const wallT = 0.06;
+
+    // Dark interior shadow-box chamber so light paper gears pop cleanly
+    const backWall = makePaperBox(pW - 0.12, pH - 0.08, wallT, MAT.charcoal, true);
+    backWall.position.set(0, pH / 2, -pD / 2 + wallT / 2);
+    plinthGroup.add(backWall);
+
+    const leftWall = makePaperBox(wallT, pH - 0.04, pD, MAT.lightGrey);
+    leftWall.position.set(-pW / 2 + wallT / 2, pH / 2, 0);
+    plinthGroup.add(leftWall);
+
+    const rightWall = makePaperBox(wallT, pH - 0.04, pD, MAT.lightGrey);
+    rightWall.position.set(pW / 2 - wallT / 2, pH / 2, 0);
+    plinthGroup.add(rightWall);
+
+    const innerBackBaffle = makePaperBox(pW - 0.2, pH - 0.14, 0.05, MAT.charcoal, true);
+    innerBackBaffle.position.set(0, pH / 2, 1.05);
+    plinthGroup.add(innerBackBaffle);
+
+    const basePlate = makePaperBox(pW + 0.18, 0.06, pD + 0.18, MAT.slateGrey, true);
+    basePlate.position.set(0, 0.03, 0);
+    plinthGroup.add(basePlate);
+
+    // Front face with die-cut mechanism cutaway window
+    const frontShape = new THREE.Shape();
+    frontShape.moveTo(-pW / 2, 0);
+    frontShape.lineTo(pW / 2, 0);
+    frontShape.lineTo(pW / 2, pH);
+    frontShape.lineTo(-pW / 2, pH);
+    frontShape.closePath();
+
+    // Die-cut window exposing the gear train & slider crank
+    const winHole = new THREE.Path();
+    winHole.moveTo(-1.35, 0.14);
+    winHole.lineTo(1.12, 0.14);
+    winHole.lineTo(1.12, 0.96);
+    winHole.lineTo(-1.35, 0.96);
+    winHole.closePath();
+    frontShape.holes.push(winHole);
+
+    const frontFace = makePaperExtrude(frontShape, wallT, MAT.ivory);
+    frontFace.position.set(0, 0, pD / 2 - wallT / 2);
+    plinthGroup.add(frontFace);
+
+    // Printed Dada collage plaques laminated onto the front right & left panels
+    const plaqueRightMat = makePaperMaterial(0xffffff, {
+      map: createDadaPlaqueTexture(["N° 07", "KARAKURI", "ZANG-TUMB"], false)
+    });
+    const plaqueRight = makePaperBox(1.06, 0.62, 0.015, plaqueRightMat);
+    plaqueRight.position.set(1.82, 0.56, pD / 2 + 0.01);
+    plinthGroup.add(plaqueRight);
+
+    const plaqueLeftMat = makePaperMaterial(0xffffff, {
+      map: createDadaPlaqueTexture(["DADA", "PLIEZ ICI", "PARIS 1924"], true)
+    });
+    const plaqueLeft = makePaperBox(0.84, 0.58, 0.015, plaqueLeftMat, true);
+    plaqueLeft.position.set(-1.92, 0.56, pD / 2 + 0.01);
+    plinthGroup.add(plaqueLeft);
+
+    // Top slotted plinth deck (split around the push-rod slot so rods emerge cleanly)
+    const deckBack = makePaperBox(pW + 0.06, 0.06, 2.55, MAT.lightGrey);
+    deckBack.position.set(0, pH - 0.03, -0.32);
+    plinthGroup.add(deckBack);
+
+    const deckFrontLeft = makePaperBox(2.58, 0.06, 0.68, MAT.lightGrey);
+    deckFrontLeft.position.set(-1.24, pH - 0.03, 1.30);
+    plinthGroup.add(deckFrontLeft);
+
+    const deckFrontRight = makePaperBox(1.88, 0.06, 0.68, MAT.lightGrey);
+    deckFrontRight.position.set(1.59, pH - 0.03, 1.30);
+    plinthGroup.add(deckFrontRight);
+
+    // Folded paper guide collar around the push-rod slot at x = 0.36, z = 1.35
+    const collarF = makePaperBox(0.62, 0.14, 0.04, MAT.charcoal, true);
+    collarF.position.set(0.36, pH + 0.05, 1.48);
+    const collarB = collarF.clone();
+    collarB.position.z = 1.22;
+    plinthGroup.add(collarF, collarB);
+
+    // Scored dashed fold lines along the deck edges
+    const dashPts = [
+      new THREE.Vector3(-pW / 2 + 0.1, pH + 0.005, -pD / 2 + 0.12),
+      new THREE.Vector3(pW / 2 - 0.1, pH + 0.005, -pD / 2 + 0.12),
+      new THREE.Vector3(pW / 2 - 0.1, pH + 0.005, pD / 2 - 0.12),
+      new THREE.Vector3(-pW / 2 + 0.1, pH + 0.005, pD / 2 - 0.12),
+      new THREE.Vector3(-pW / 2 + 0.1, pH + 0.005, -pD / 2 + 0.12)
+    ];
+    const dashGeo = new THREE.BufferGeometry().setFromPoints(dashPts);
+    const dashLine = new THREE.Line(dashGeo, MAT.scoredDash);
+    dashLine.computeLineDistances();
+    plinthGroup.add(dashLine);
+
+    // -------------------------------------------------------------------------
+    // B. INTERACTIVE PLUNGER KEY ("PRESSER") & RIGHT-SIDE HAND CRANK
+    // -------------------------------------------------------------------------
+    // Spring Plunger Key on front-right deck
+    const plungerBase = makePaperBox(0.56, 0.08, 0.56, MAT.charcoal, true);
+    plungerBase.position.set(1.82, pH + 0.04, 1.08);
+    plinthGroup.add(plungerBase);
+
+    const plungerKeyGroup = new THREE.Group();
+    plungerKeyGroup.position.set(1.82, pH + 0.19, 1.08);
+    plinthGroup.add(plungerKeyGroup);
+
+    const plungerCapMat = makePaperMaterial(0xffffff, {
+      map: createDadaPlaqueTexture(["PRESSER", "SPRING", "ACTUATE"], false)
+    });
+    const plungerCap = makePaperBox(0.46, 0.22, 0.46, plungerCapMat);
+    plungerCap.userData.action = "pop";
+    plungerKeyGroup.add(plungerCap);
+    interactiveTargets.push(plungerCap);
+
+    // Hand Crank Assembly on right wall (x = 2.5)
+    const crankAxleGroup = new THREE.Group();
+    crankAxleGroup.position.set(pW / 2 + 0.08, 0.56, 0.25);
+    plinthGroup.add(crankAxleGroup);
+
+    const crankDisc = makePaperGear(12, 0.22, 0.05, MAT.slateGrey, 4);
+    crankDisc.rotation.y = Math.PI / 2;
+    crankDisc.userData.action = "crank";
+    crankAxleGroup.add(crankDisc);
+    interactiveTargets.push(crankDisc);
+
+    const crankArm = makePaperBox(0.05, 0.46, 0.11, MAT.ivory);
+    crankArm.position.set(0.07, 0.18, 0);
+    crankArm.userData.action = "crank";
+    crankAxleGroup.add(crankArm);
+    interactiveTargets.push(crankArm);
+
+    const crankHandle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.048, 0.048, 0.28, 16),
+      MAT.charcoal
+    );
+    crankHandle.rotation.z = Math.PI / 2;
+    crankHandle.position.set(0.22, 0.36, 0);
+    crankHandle.castShadow = true;
+    crankHandle.userData.action = "crank";
+    crankAxleGroup.add(crankHandle);
+    interactiveTargets.push(crankHandle);
+
+    // -------------------------------------------------------------------------
+    // C. EXPOSED GEAR TRAIN & EXACT SLIDER-CRANK MECHANISM (z = 1.35)
+    // -------------------------------------------------------------------------
+    // Gear 1 (N1 = 16, R1 = 0.48) & Gear 2 (N2 = 12, R2 = 0.36) -> module m = 0.06
+    const gearZ = 1.35;
+    const g1Pos = new THREE.Vector2(-0.48, 0.54);
+    const g2Pos = new THREE.Vector2(-0.48 + 0.48 + 0.36, 0.54); // x = +0.36
+
+    const gear1 = makePaperGear(16, 0.48, 0.055, MAT.ivory, 5);
+    gear1.position.set(g1Pos.x, g1Pos.y, gearZ);
+    plinthGroup.add(gear1);
+    const gear1Pin = makePaperPin(0.06, 0.14);
+    gear1Pin.position.set(g1Pos.x, g1Pos.y, gearZ);
+    plinthGroup.add(gear1Pin);
+
+    const gear2 = makePaperGear(12, 0.36, 0.055, MAT.lightGrey, 4);
+    gear2.position.set(g2Pos.x, g2Pos.y, gearZ);
+    plinthGroup.add(gear2);
+    const gear2Pin = makePaperPin(0.055, 0.14);
+    gear2Pin.position.set(g2Pos.x, g2Pos.y, gearZ);
+    plinthGroup.add(gear2Pin);
+
+    // Eccentric crank pin on Gear 2 (r = 0.21)
+    const crankRadius = 0.21;
+    const crankPinMesh = makePaperPin(0.038, 0.14);
+    crankPinMesh.position.z = gearZ + 0.05;
+    plinthGroup.add(crankPinMesh);
+
+    // Connecting rod (length L = 0.92) linking Gear 2 crank pin to vertical yoke
+    const rodLen = 0.92;
+    const connRod = makePaperBox(0.09, rodLen, 0.035, MAT.midGrey);
+    connRod.position.z = gearZ + 0.07;
+    plinthGroup.add(connRod);
+
+    // Vertical Sliding Yoke emerging through the slotted deck at x = 0.36
+    const yokeGroup = new THREE.Group();
+    yokeGroup.position.set(g2Pos.x, 1.25, gearZ);
+    plinthGroup.add(yokeGroup);
+
+    const yokeStem = makePaperBox(0.14, 0.52, 0.045, MAT.ivory);
+    yokeStem.position.set(0, 0.22, 0);
+    yokeGroup.add(yokeStem);
+
+    const yokeCrossbar = makePaperBox(0.54, 0.08, 0.05, MAT.charcoal, true);
+    yokeCrossbar.position.set(0, 0.44, 0);
+    yokeGroup.add(yokeCrossbar);
+
+    const yokeJointPin = makePaperPin(0.038, 0.14);
+    yokeJointPin.position.set(0, 0, 0.05);
+    yokeGroup.add(yokeJointPin);
+
+    // -------------------------------------------------------------------------
+    // D. CENTRAL KARAKURI ACCORDION SPINE & POP-UP CORE (x = 0, z = -0.15)
+    // -------------------------------------------------------------------------
+    const towerZ = -0.15;
+    const towerGroup = new THREE.Group();
+    towerGroup.position.set(0, pH, towerZ);
+    root.add(towerGroup);
+
+    // Twin slotted charcoal support fins rising from deck
+    function makeSlottedFin() {
+      const s = new THREE.Shape();
+      s.moveTo(-0.42, 0);
+      s.lineTo(0.42, 0);
+      s.lineTo(0.28, 2.25);
+      s.lineTo(-0.28, 2.25);
+      s.closePath();
+
+      const slot = new THREE.Path();
+      slot.moveTo(-0.12, 0.35);
+      slot.lineTo(0.12, 0.35);
+      slot.lineTo(0.08, 1.95);
+      slot.lineTo(-0.08, 1.95);
+      slot.closePath();
+      s.holes.push(slot);
+      return s;
+    }
+
+    const finL = makePaperExtrude(makeSlottedFin(), 0.05, MAT.charcoal, { lightEdge: true });
+    finL.rotation.y = Math.PI / 2;
+    finL.position.set(-0.42, 0, 0);
+    towerGroup.add(finL);
+
+    const finR = makePaperExtrude(makeSlottedFin(), 0.05, MAT.charcoal, { lightEdge: true });
+    finR.rotation.y = Math.PI / 2;
+    finR.position.set(0.42, 0, 0);
+    towerGroup.add(finR);
+
+    // Stacked accordion / Kamikara folding ribs inside the spine
+    const accordionRibs = [];
+    for (let i = 0; i < 6; i++) {
+      const w = 0.72 - i * 0.04;
+      const rib = makePaperBox(w, 0.045, 0.68, i % 2 === 0 ? MAT.ivory : MAT.lightGrey);
+      rib.position.set(0, 0.25 + i * 0.28, 0);
+      towerGroup.add(rib);
+      accordionRibs.push(rib);
+    }
+
+    // Upper sliding carriage lifted by the Kamikara spring
+    const upperCarriage = new THREE.Group();
+    upperCarriage.position.set(0, 2.05, 0);
+    towerGroup.add(upperCarriage);
+
+    // -------------------------------------------------------------------------
+    // E. HARUKI NAKAMURA ARTICULATED BIOMORPHIC WINGS (LEFT & RIGHT)
+    // -------------------------------------------------------------------------
+    // Organic Arp-inspired paper silhouettes with cutouts, folded like Kamikara shells
+    function makeWingSegmentShape(w, h, holeR = 0.14) {
+      const s = new THREE.Shape();
+      s.moveTo(0, -h * 0.42);
+      s.bezierCurveTo(w * 0.45, -h * 0.58, w * 0.92, -h * 0.22, w, 0.05);
+      s.bezierCurveTo(w * 0.88, h * 0.48, w * 0.35, h * 0.56, 0, h * 0.36);
+      s.closePath();
+
+      if (holeR > 0) {
+        const hole = new THREE.Path();
+        hole.absarc(w * 0.54, 0.02, holeR, 0, Math.PI * 2, true);
+        s.holes.push(hole);
+      }
+      return s;
+    }
+
+    function createArticulatedWing(side = 1) {
+      // side: +1 right, -1 left
+      const shoulder = new THREE.Group();
+      shoulder.position.set(side * 0.46, 1.32, 0);
+      towerGroup.add(shoulder);
+
+      // Segment 1 (dark outer shell + bright white laminated inner card)
+      const seg1Outer = makePaperExtrude(makeWingSegmentShape(0.95, 0.86, 0.15), 0.036, MAT.charcoal, {
+        lightEdge: true
+      });
+      seg1Outer.position.z = 0.022;
+      const seg1Inner = makePaperExtrude(makeWingSegmentShape(0.88, 0.78, 0.15), 0.028, MAT.ivory);
+      seg1Inner.position.set(0.03, 0, -0.014);
+
+      const seg1Group = new THREE.Group();
+      seg1Group.add(seg1Outer, seg1Inner, makePaperPin(0.045, 0.11));
+      if (side === -1) seg1Group.scale.x = -1;
+      shoulder.add(seg1Group);
+
+      // Segment 2 hinged at outer tip of Segment 1
+      const elbow = new THREE.Group();
+      elbow.position.set(0.92, 0.04, 0);
+      seg1Group.add(elbow);
+
+      const seg2Mesh = makePaperExtrude(makeWingSegmentShape(0.82, 0.68, 0.12), 0.036, MAT.lightGrey);
+      const seg2Accent = makePaperExtrude(makeWingSegmentShape(0.55, 0.44, 0.09), 0.02, MAT.charcoal, {
+        lightEdge: true
+      });
+      seg2Accent.position.set(0.14, 0, 0.028);
+      elbow.add(seg2Mesh, seg2Accent, makePaperPin(0.04, 0.1));
+
+      // Segment 3 (feather-fin tip)
+      const wrist = new THREE.Group();
+      wrist.position.set(0.79, 0.03, 0);
+      elbow.add(wrist);
+
+      const tipShape = new THREE.Shape();
+      tipShape.moveTo(0, -0.22);
+      tipShape.quadraticCurveTo(0.46, -0.32, 0.74, 0.12);
+      tipShape.quadraticCurveTo(0.32, 0.34, 0, 0.22);
+      tipShape.closePath();
+      const tipHole = new THREE.Path();
+      tipHole.absarc(0.34, 0.04, 0.075, 0, Math.PI * 2, true);
+      tipShape.holes.push(tipHole);
+
+      const seg3Mesh = makePaperExtrude(tipShape, 0.03, MAT.ivory);
+      wrist.add(seg3Mesh, makePaperPin(0.034, 0.09));
+
+      // Telescoping mechanical push-strut connecting spine to wing elbow
+      const strutAnchorSpine = new THREE.Vector3(side * 0.42, 0.55, 0.16);
+      const strutA = makePaperBox(0.055, 1.0, 0.024, MAT.slateGrey);
+      strutA.geometry.translate(0, 0.5, 0);
+      const strutB = makePaperBox(0.038, 1.0, 0.028, MAT.ivory);
+      strutB.geometry.translate(0, -0.5, 0);
+      towerGroup.add(strutA, strutB);
+
+      return { side, shoulder, elbow, wrist, strutA, strutB, strutAnchorSpine };
+    }
+
+    const leftWing = createArticulatedWing(-1);
+    const rightWing = createArticulatedWing(1);
+
+    // -------------------------------------------------------------------------
+    // F. SURREALIST EYE, HINGED EYELIDS & MAN RAY METRONOME (Upper Core)
+    // -------------------------------------------------------------------------
+    const eyeGroup = new THREE.Group();
+    eyeGroup.position.set(0, 0.18, 0.26);
+    upperCarriage.add(eyeGroup);
+
+    // Outer folded-paper almond bezel
+    const bezelShape = new THREE.Shape();
+    bezelShape.moveTo(-0.78, 0);
+    bezelShape.quadraticCurveTo(0, 0.56, 0.78, 0);
+    bezelShape.quadraticCurveTo(0, -0.56, -0.78, 0);
+
+    const eyeWindow = new THREE.Path();
+    eyeWindow.moveTo(-0.56, 0);
+    eyeWindow.quadraticCurveTo(0, 0.38, 0.56, 0);
+    eyeWindow.quadraticCurveTo(0, -0.38, -0.56, 0);
+    bezelShape.holes.push(eyeWindow);
+
+    const eyeBezel = makePaperExtrude(bezelShape, 0.06, MAT.charcoal, { lightEdge: true });
+    eyeBezel.userData.action = "pop";
+    eyeGroup.add(eyeBezel);
+    interactiveTargets.push(eyeBezel);
+
+    // Engraved iris disc inside
+    const eyeDiscMat = makePaperMaterial(0xffffff, { map: createSurrealistEyeTexture() });
+    const eyeDisc = new THREE.Mesh(new THREE.CircleGeometry(0.46, 40), eyeDiscMat);
+    eyeDisc.position.set(0, 0, -0.05);
+    eyeDisc.receiveShadow = true;
+    eyeGroup.add(eyeDisc);
+
+    // Backing shadow plate behind eye
+    const eyeBack = makePaperBox(1.18, 0.68, 0.04, MAT.ivory);
+    eyeBack.position.set(0, 0, -0.09);
+    eyeGroup.add(eyeBack);
+
+    // Hinged top & bottom paper eyelids (snap open on spring actuation!)
+    const lidTopPivot = new THREE.Group();
+    lidTopPivot.position.set(0, 0.32, 0.045);
+    eyeGroup.add(lidTopPivot);
+
+    const lidShape = new THREE.Shape();
+    lidShape.moveTo(-0.62, 0);
+    lidShape.lineTo(0.62, 0);
+    lidShape.lineTo(0.48, -0.34);
+    lidShape.lineTo(-0.48, -0.34);
+    lidShape.closePath();
+    const lidTopMesh = makePaperExtrude(lidShape, 0.025, MAT.lightGrey);
+    lidTopPivot.add(lidTopMesh);
+
+    const lidBotPivot = new THREE.Group();
+    lidBotPivot.position.set(0, -0.32, 0.045);
+    eyeGroup.add(lidBotPivot);
+    const lidBotMesh = makePaperExtrude(lidShape, 0.025, MAT.midGrey);
+    lidBotMesh.rotation.z = Math.PI;
+    lidBotPivot.add(lidBotMesh);
+
+    // Surrealist Pop-Out Monocle Ring that flips forward 90° when popped!
+    const monoclePivot = new THREE.Group();
+    monoclePivot.position.set(0, -0.36, 0.08);
+    eyeGroup.add(monoclePivot);
+
+    const monocleShape = new THREE.Shape();
+    monocleShape.absarc(0, 0.36, 0.32, 0, Math.PI * 2, false);
+    const monocleHole = new THREE.Path();
+    monocleHole.absarc(0, 0.36, 0.24, 0, Math.PI * 2, true);
+    monocleShape.holes.push(monocleHole);
+    const monocleMesh = makePaperExtrude(monocleShape, 0.022, MAT.ivory);
+    monoclePivot.add(monocleMesh);
+
+    // Man Ray-inspired Metronome Pyramid & Swinging Needle behind eye
+    const metronomePivot = new THREE.Group();
+    metronomePivot.position.set(0, -0.38, -0.22);
+    upperCarriage.add(metronomePivot);
+
+    const needleArm = makePaperBox(0.055, 1.38, 0.025, MAT.inkBlack, true);
+    needleArm.position.set(0, 0.69, 0);
+    metronomePivot.add(needleArm);
+
+    const pendulumDiamond = new THREE.Shape();
+    pendulumDiamond.moveTo(0, 0.24);
+    pendulumDiamond.lineTo(0.18, 0);
+    pendulumDiamond.lineTo(0, -0.24);
+    pendulumDiamond.lineTo(-0.18, 0);
+    pendulumDiamond.closePath();
+    const pendMesh = makePaperExtrude(pendulumDiamond, 0.035, MAT.ivory);
+    pendMesh.position.set(0, 1.05, 0.02);
+    metronomePivot.add(pendMesh);
+    metronomePivot.add(makePaperPin(0.04, 0.09));
+
+    // -------------------------------------------------------------------------
+    // G. DUCHAMP ROTORELIEF & DADA STENCIL MASK (Left Flank)
+    // -------------------------------------------------------------------------
+    const rotorGroup = new THREE.Group();
+    rotorGroup.position.set(-1.58, 1.0, 0.38);
+    root.add(rotorGroup);
+
+    // Support pylon from plinth deck
+    const rotorPylon = makePaperBox(0.22, 1.25, 0.06, MAT.charcoal, true);
+    rotorPylon.position.set(0, 0.62, -0.08);
+    rotorGroup.add(rotorPylon);
+
+    const rotorDiscMat = makePaperMaterial(0xffffff, { map: createRotoreliefTexture() });
+    const rotorDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.035, 48), rotorDiscMat);
+    rotorDisc.rotation.x = Math.PI / 2;
+    rotorDisc.position.set(0, 1.12, 0.02);
+    rotorDisc.castShadow = true;
+    rotorDisc.receiveShadow = true;
+    rotorGroup.add(rotorDisc);
+
+    const rotorPin = makePaperPin(0.045, 0.12);
+    rotorPin.position.set(0, 1.12, 0.04);
+    rotorGroup.add(rotorPin);
+
+    // Stationary Dadaist slotted stencil screen floating in front of the spinning spiral
+    const maskShape = new THREE.Shape();
+    maskShape.moveTo(-0.52, -0.58);
+    maskShape.lineTo(0.56, -0.44);
+    maskShape.lineTo(0.46, 0.62);
+    maskShape.lineTo(-0.56, 0.50);
+    maskShape.closePath();
+
+    const maskWin1 = new THREE.Path();
+    maskWin1.absarc(-0.1, 0.12, 0.25, 0, Math.PI * 2, true);
+    maskShape.holes.push(maskWin1);
+
+    const maskWin2 = new THREE.Path();
+    maskWin2.moveTo(0.08, -0.34);
+    maskWin2.lineTo(0.38, -0.30);
+    maskWin2.lineTo(0.34, 0.16);
+    maskWin2.lineTo(0.06, 0.12);
+    maskWin2.closePath();
+    maskShape.holes.push(maskWin2);
+
+    const stencilMask = makePaperExtrude(maskShape, 0.032, MAT.lightGrey);
+    stencilMask.position.set(-0.08, 1.12, 0.14);
+    rotorGroup.add(stencilMask);
+
+    // -------------------------------------------------------------------------
+    // H. ARP BIOMORPHIC CUTOUT TOTEM & POP-UP COLLAGE FLAGS (Right Flank)
+    // -------------------------------------------------------------------------
+    const arpGroup = new THREE.Group();
+    arpGroup.position.set(1.55, 1.12, -0.22);
+    root.add(arpGroup);
+
+    const arpPost = makePaperBox(0.16, 1.05, 0.05, MAT.slateGrey);
+    arpPost.position.set(0, 0.52, 0);
+    arpGroup.add(arpPost);
+
+    // Biomorphic organic cutout rocking on a pivot pin
+    const arpPivot = new THREE.Group();
+    arpPivot.position.set(0, 0.96, 0.05);
+    arpGroup.add(arpPivot);
+
+    const arpShape = new THREE.Shape();
+    arpShape.moveTo(0, -0.36);
+    arpShape.bezierCurveTo(0.48, -0.42, 0.56, 0.05, 0.26, 0.34);
+    arpShape.bezierCurveTo(0.05, 0.56, -0.42, 0.48, -0.36, 0.06);
+    arpShape.bezierCurveTo(-0.32, -0.24, -0.18, -0.32, 0, -0.36);
+
+    const arpHole = new THREE.Path();
+    arpHole.absarc(0.06, 0.06, 0.13, 0, Math.PI * 2, true);
+    arpShape.holes.push(arpHole);
+
+    const arpCard = makePaperExtrude(arpShape, 0.036, MAT.ivory);
+    arpPivot.add(arpCard, makePaperPin(0.04, 0.1));
+
+    // Hinged Dada Collage Flag that pops upright on spring actuation
+    const flagPivot = new THREE.Group();
+    flagPivot.position.set(-1.35, pH + 0.02, -0.95);
+    root.add(flagPivot);
+
+    const flagMat = makePaperMaterial(0xffffff, {
+      map: createDadaPlaqueTexture(["MERZ", "OBJET-SOUFFLE", "00-7"], false)
+    });
+    const flagCard = makePaperBox(0.72, 0.42, 0.025, flagMat);
+    flagCard.position.set(0, 0.25, 0);
+    const flagStem = makePaperBox(0.06, 0.32, 0.025, MAT.charcoal, true);
+    flagStem.position.set(0, 0.12, -0.02);
+    flagPivot.add(flagCard, flagStem, makePaperPin(0.035, 0.08));
+
+    // -------------------------------------------------------------------------
+    // I. CALDER-INSPIRED CROWN MOBILE (Top Pinnacle)
+    // -------------------------------------------------------------------------
+    const mobileFulcrum = new THREE.Group();
+    mobileFulcrum.position.set(0, 0.96, 0);
+    upperCarriage.add(mobileFulcrum);
+
+    const spire = makePaperBox(0.06, 0.96, 0.06, MAT.charcoal, true);
+    spire.position.set(0, -0.48, 0);
+    mobileFulcrum.add(spire);
+
+    const mobileBeamGroup = new THREE.Group();
+    mobileFulcrum.add(mobileBeamGroup);
+
+    // Cantilever paper beam
+    const beam = makePaperBox(2.05, 0.045, 0.04, MAT.inkBlack, true);
+    beam.position.set(0.12, 0, 0);
+    mobileBeamGroup.add(beam, makePaperPin(0.04, 0.1));
+
+    // Suspended Crescent cutout (left)
+    const crescentShape = new THREE.Shape();
+    crescentShape.absarc(0, 0, 0.26, 0.35, Math.PI * 1.65, false);
+    crescentShape.absarc(0.11, 0, 0.20, Math.PI * 1.55, 0.45, true);
+    const crescent = makePaperExtrude(crescentShape, 0.025, MAT.ivory);
+    crescent.position.set(-0.84, -0.38, 0);
+    const threadL = makePaperBox(0.015, 0.34, 0.015, MAT.charcoal);
+    threadL.position.set(-0.84, -0.18, 0);
+    mobileBeamGroup.add(crescent, threadL);
+
+    // Suspended Perforated Trapezoid (right)
+    const trapShape = new THREE.Shape();
+    trapShape.moveTo(-0.22, -0.18);
+    trapShape.lineTo(0.24, -0.24);
+    trapShape.lineTo(0.16, 0.22);
+    trapShape.lineTo(-0.18, 0.16);
+    trapShape.closePath();
+    const trapHole = new THREE.Path();
+    trapHole.absarc(0.02, 0.0, 0.07, 0, Math.PI * 2, true);
+    trapShape.holes.push(trapHole);
+
+    const trapMesh = makePaperExtrude(trapShape, 0.025, MAT.lightGrey);
+    trapMesh.position.set(1.06, -0.34, 0);
+    const threadR = makePaperBox(0.015, 0.30, 0.015, MAT.charcoal);
+    threadR.position.set(1.06, -0.16, 0);
+    mobileBeamGroup.add(trapMesh, threadR);
+
+    // =========================================================================
+    // 5. INTERACTION, RAYCASTING & SPRING DYNAMICS
+    // =========================================================================
+    let crankEnabled = true;
+    let crankSpeed = 1.0;
+    let crankAngle = 0;
+
+    // Kamikara Spring State (0 = folded monolith, 1 = popped open)
+    let popTarget = 0;
+    let popValue = 0;
+    let popVelocity = 0;
+
+    // Secondary angular sway spring for top Calder mobile
+    let mobileAngle = 0;
+    let mobileVel = 0;
+
+    const btnPop = document.getElementById("btn-pop");
+    const btnCrank = document.getElementById("btn-crank");
+    const speedSlider = document.getElementById("speed-slider");
+    const btnReset = document.getElementById("btn-reset");
+
+    function triggerPop() {
+      popTarget = popTarget === 0 ? 1 : 0;
+      btnPop.classList.toggle("active", popTarget === 1);
+      btnPop.textContent = popTarget === 1 ? "Fold Back [Space]" : "Actuate Spring [Space]";
+      // Crisp mechanical impulse to the crown mobile
+      mobileVel += (popTarget === 1 ? 1 : -1) * 1.45;
+    }
+
+    function toggleCrank() {
+      crankEnabled = !crankEnabled;
+      btnCrank.classList.toggle("active", crankEnabled);
+      btnCrank.textContent = crankEnabled ? "Crank: Auto" : "Crank: Paused";
+    }
+
+    btnPop.addEventListener("click", triggerPop);
+    btnCrank.addEventListener("click", toggleCrank);
+    speedSlider.addEventListener("input", (e) => {
+      crankSpeed = parseFloat(e.target.value);
+    });
+    btnReset.addEventListener("click", () => {
+      camera.position.copy(defaultCamPos);
+      controls.target.copy(defaultTarget);
+      controls.update();
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space") {
+        e.preventDefault();
+        triggerPop();
+      } else if (e.key === "r" || e.key === "R") {
+        camera.position.copy(defaultCamPos);
+        controls.target.copy(defaultTarget);
+        controls.update();
+      }
+    });
+
+    // Raycast click on 3D Plunger / Eye / Crank
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let pointerDownPos = { x: 0, y: 0 };
+
+    renderer.domElement.addEventListener("pointerdown", (e) => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+
+    renderer.domElement.addEventListener("pointermove", (e) => {
+      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(interactiveTargets, false);
+      container.classList.toggle("pointer-hover", hits.length > 0);
+    });
+
+    renderer.domElement.addEventListener("pointerup", (e) => {
+      const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      if (dist > 6) return; // Ignore orbit drags
+      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(interactiveTargets, false);
+      if (hits.length > 0) {
+        const action = hits[0].object.userData.action;
+        if (action === "pop") triggerPop();
+        else if (action === "crank") toggleCrank();
+      }
+    });
+
+    // =========================================================================
+    // 6. KINEMATICS & ANIMATION LOOP
+    // =========================================================================
+    function updateTelescopingStrut(wing, elbowWorldLocal) {
+      // Computes position & orientation in towerGroup coordinates for telescoping strut
+      const p1 = wing.strutAnchorSpine;
+      const p2 = elbowWorldLocal;
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const ang = Math.atan2(dy, dx) - Math.PI / 2;
+
+      wing.strutA.position.set(p1.x, p1.y, p1.z);
+      wing.strutA.rotation.z = ang;
+      wing.strutA.scale.y = 0.72;
+
+      wing.strutB.position.set(p2.x, p2.y, p1.z + 0.015);
+      wing.strutB.rotation.z = ang;
+      wing.strutB.scale.y = 0.72;
+    }
+
+    const clock = new THREE.Clock();
+    const tmpVec = new THREE.Vector3();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      // 1. Advance Crankshaft & Gear Train
+      if (crankEnabled) {
+        crankAngle += dt * 1.65 * crankSpeed;
+      }
+
+      // Gear 1 (16T) meshes cleanly with Gear 2 (12T)
+      gear1.rotation.z = crankAngle;
+      const gear2Angle = -crankAngle * (16 / 12) + Math.PI + Math.PI / 12;
+      gear2.rotation.z = gear2Angle;
+      crankAxleGroup.rotation.x = crankAngle;
+
+      // 2. Exact Slider-Crank Linkage above Gear 2
+      const pinAngle = gear2Angle;
+      const px = g2Pos.x + crankRadius * Math.cos(pinAngle);
+      const py = g2Pos.y + crankRadius * Math.sin(pinAngle);
+      crankPinMesh.position.x = px;
+      crankPinMesh.position.y = py;
+
+      const sx = g2Pos.x;
+      const dx = sx - px;
+      const dy = Math.sqrt(Math.max(0.01, rodLen * rodLen - dx * dx));
+      const sy = py + dy;
+
+      connRod.position.x = (px + sx) * 0.5;
+      connRod.position.y = (py + sy) * 0.5;
+      connRod.rotation.z = Math.atan2(sy - py, sx - px) - Math.PI / 2;
+      yokeGroup.position.y = sy;
+
+      // Normalized vertical pulse from slider [-1, +1]
+      const yokePulse = (sy - 1.46) / crankRadius;
+
+      // 3. Damped Spring Physics for Haruki Nakamura Kamikara Pop
+      const stiffness = 135;
+      const damping = 12.5;
+      const force = (popTarget - popValue) * stiffness - popVelocity * damping;
+      popVelocity += force * dt;
+      popValue += popVelocity * dt;
+      const p = Math.max(-0.08, Math.min(1.16, popValue));
+
+      // Plunger physical depression
+      plungerKeyGroup.position.y = pH + 0.19 - p * 0.13;
+
+      // Accordion Spine Ribs fan upward & upper carriage rises
+      upperCarriage.position.y = 2.02 + p * 0.42 + yokePulse * 0.035;
+      accordionRibs.forEach((rib, idx) => {
+        const spread = idx * (0.27 + p * 0.065);
+        rib.position.y = 0.22 + spread;
+        rib.rotation.x = (idx % 2 === 0 ? 1 : -1) * (0.14 * (1 - p) + 0.03);
+      });
+
+      // 4. Articulated Biomorphic Wings (Kamikara fold <-> wide bloom)
+      const breath = yokePulse * 0.06;
+      const lTheta1 = THREE.MathUtils.lerp(1.12, 0.14, p) + breath;
+      const lTheta2 = THREE.MathUtils.lerp(-1.35, -0.22, p) - breath * 1.2;
+      const lTheta3 = THREE.MathUtils.lerp(0.95, 0.12, p) + breath;
+
+      // Left wing (mirrored via scale.x = -1 inside shoulder)
+      leftWing.shoulder.rotation.z = -lTheta1;
+      leftWing.elbow.rotation.z = lTheta2;
+      leftWing.wrist.rotation.z = lTheta3;
+
+      // Right wing
+      rightWing.shoulder.rotation.z = lTheta1;
+      rightWing.elbow.rotation.z = lTheta2;
+      rightWing.wrist.rotation.z = lTheta3;
+
+      // Keep telescoping wing push-struts pinned accurately to wing elbows
+      towerGroup.updateMatrixWorld();
+      leftWing.elbow.getWorldPosition(tmpVec);
+      towerGroup.worldToLocal(tmpVec);
+      updateTelescopingStrut(leftWing, tmpVec);
+
+      rightWing.elbow.getWorldPosition(tmpVec);
+      towerGroup.worldToLocal(tmpVec);
+      updateTelescopingStrut(rightWing, tmpVec);
+
+      // 5. Surrealist Eye, Blinking Eyelids, Pop-out Monocle & Man Ray Metronome
+      lidTopPivot.rotation.x = -THREE.MathUtils.lerp(0.05, 1.05, p);
+      lidBotPivot.rotation.x = THREE.MathUtils.lerp(0.05, 1.05, p);
+      monoclePivot.rotation.x = THREE.MathUtils.lerp(0.02, 0.65, p);
+      eyeDisc.position.x = Math.sin(crankAngle * 0.5) * 0.06;
+
+      metronomePivot.rotation.z = Math.sin(crankAngle * 0.85) * (0.28 + p * 0.18);
+
+      // 6. Duchamp Rotorelief, Arp Cutout & Collage Flag
+      rotorDisc.rotation.y = crankAngle * 1.35;
+      arpPivot.rotation.z = Math.sin(crankAngle * 0.7) * 0.28 + p * 0.22;
+      flagPivot.rotation.x = THREE.MathUtils.lerp(-1.35, 0.0, p);
+
+      // 7. Calder Crown Mobile (sways organically with angular spring + mechanical vibration)
+      const mForce = -mobileAngle * 18.0 - mobileVel * 2.2 + yokePulse * 0.35;
+      mobileVel += mForce * dt;
+      mobileAngle += mobileVel * dt;
+      mobileBeamGroup.rotation.z = mobileAngle;
+      mobileBeamGroup.rotation.y = Math.sin(crankAngle * 0.32) * (0.18 + p * 0.25);
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    animate();
+
+    // =========================================================================
+    // 7. RESPONSIVE RESIZE
+    // =========================================================================
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>

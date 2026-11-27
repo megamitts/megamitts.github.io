@@ -1,0 +1,1992 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAINBOW RUMPUS - ZX Spectrum 48K Edition</title>
+  <style>
+    :root {
+      --bg: #111318;
+      --bezel: #1d2028;
+      --sinclair-red: #d70000;
+      --sinclair-yellow: #d7d700;
+      --sinclair-green: #00d700;
+      --sinclair-cyan: #00d7d7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top, #1f232e 0%, #0d0e12 75%);
+      color: #d7d7d7;
+      font-family: "Courier New", Courier, monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      user-select: none;
+    }
+    .spectrum-case {
+      background: linear-gradient(180deg, #252833 0%, #171920 100%);
+      border: 3px solid #353947;
+      border-radius: 12px;
+      padding: 16px 18px 14px;
+      box-shadow: 0 22px 60px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255,255,255,0.08);
+      max-width: 820px;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .case-header {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      padding: 0 4px;
+    }
+    .brand {
+      font-weight: bold;
+      letter-spacing: 2px;
+      font-size: 14px;
+      color: #e6e6e6;
+    }
+    .rainbow-stripe {
+      display: inline-flex;
+      gap: 2px;
+      margin-left: 8px;
+      vertical-align: middle;
+    }
+    .rainbow-stripe span {
+      display: inline-block;
+      width: 12px;
+      height: 8px;
+      transform: skewX(-24deg);
+    }
+    .screen-frame {
+      background: #000;
+      border: 4px solid #090a0d;
+      border-radius: 6px;
+      overflow: hidden;
+      width: 100%;
+      max-width: 760px;
+      box-shadow: inset 0 0 18px rgba(0,0,0,0.9);
+    }
+    canvas#speccy {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 304 / 240;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+    .controls-bar {
+      width: 100%;
+      max-width: 760px;
+      margin-top: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+      color: #aeb4c2;
+    }
+    .keycap {
+      display: inline-block;
+      background: #2b2f3c;
+      border: 1px solid #4d5368;
+      border-bottom-width: 3px;
+      border-radius: 4px;
+      padding: 2px 6px;
+      color: #ffffff;
+      font-weight: bold;
+      margin: 0 2px;
+    }
+    .btn-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    button.rubber-key {
+      background: #2c303d;
+      color: #f0f0f0;
+      border: 1px solid #575e75;
+      border-bottom: 3px solid #14161d;
+      border-radius: 5px;
+      padding: 6px 11px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: bold;
+      cursor: pointer;
+      letter-spacing: 0.5px;
+    }
+    button.rubber-key:active {
+      transform: translateY(1px);
+      border-bottom-width: 2px;
+    }
+    .touch-pad {
+      display: none;
+      width: 100%;
+      max-width: 760px;
+      margin-top: 10px;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .touch-pad button {
+      flex: 1;
+      padding: 12px 8px;
+      font-size: 14px;
+    }
+    @media (hover: none) and (pointer: coarse) {
+      .touch-pad { display: flex; }
+    }
+  </style>
+</head>
+<body>
+  <div class="spectrum-case">
+    <div class="case-header">
+      <div class="brand">
+        SINCLAIR ZX SPECTRUM 48K // RAINBOW RUMPUS
+        <span class="rainbow-stripe" aria-hidden="true">
+          <span style="background:var(--sinclair-red)"></span>
+          <span style="background:var(--sinclair-yellow)"></span>
+          <span style="background:var(--sinclair-green)"></span>
+          <span style="background:var(--sinclair-cyan)"></span>
+        </span>
+      </div>
+      <div style="font-size:12px;color:#8c93a4;">256x192 ULA + 1-BIT BEEPER</div>
+    </div>
+
+    <div class="screen-frame">
+      <!-- 256x192 active display + 24px Spectrum border = 304x240 -->
+      <canvas id="speccy" width="304" height="240"></canvas>
+    </div>
+
+    <div class="controls-bar">
+      <div>
+        <span class="keycap">&larr;</span>/<span class="keycap">&rarr;</span> or <span class="keycap">A</span>/<span class="keycap">D</span> MOVE
+        &nbsp;
+        <span class="keycap">SPACE</span> FART
+        &nbsp;
+        <span class="keycap">P</span> PAUSE
+        &nbsp;
+        <span class="keycap">ENTER</span> START
+        &nbsp;
+        <span class="keycap">M</span> MUTE
+      </div>
+      <div class="btn-row">
+        <button id="muteBtn" class="rubber-key" type="button">SOUND: ON</button>
+      </div>
+    </div>
+
+    <div class="touch-pad">
+      <button id="touchLeft" class="rubber-key" type="button">&larr; LEFT</button>
+      <button id="touchFire" class="rubber-key" type="button" style="background:#5a1d4b;border-color:#d700d7;">FART!</button>
+      <button id="touchStart" class="rubber-key" type="button" style="background:#17472a;border-color:#00d700;">START</button>
+      <button id="touchRight" class="rubber-key" type="button">RIGHT &rarr;</button>
+    </div>
+  </div>
+
+<script>
+(() => {
+  "use strict";
+
+  // =========================================================================
+  // 1. ZX SPECTRUM 48K HARDWARE & DISPLAY EMULATION (256x192 + 32x24 ATTRS)
+  // =========================================================================
+  const SCREEN_W = 256;
+  const SCREEN_H = 192;
+  const BORDER = 24;
+  const TOTAL_W = SCREEN_W + BORDER * 2; // 304
+  const TOTAL_H = SCREEN_H + BORDER * 2; // 240
+  const ATTR_COLS = 32;
+  const ATTR_ROWS = 24;
+
+  // Classic ZX Spectrum 16-colour palette (0..7 normal, 8..15 bright) in ABGR uint32 (little-endian)
+  const PALETTE_RGB = [
+    [0x00, 0x00, 0x00], // 0  Black
+    [0x00, 0x00, 0xD7], // 1  Blue
+    [0xD7, 0x00, 0x00], // 2  Red
+    [0xD7, 0x00, 0xD7], // 3  Magenta
+    [0x00, 0xD7, 0x00], // 4  Green
+    [0x00, 0xD7, 0xD7], // 5  Cyan
+    [0xD7, 0xD7, 0x00], // 6  Yellow
+    [0xD7, 0xD7, 0xD7], // 7  White
+    [0x00, 0x00, 0x00], // 8  Bright Black
+    [0x00, 0x00, 0xFF], // 9  Bright Blue
+    [0xFF, 0x00, 0x00], // 10 Bright Red
+    [0xFF, 0x00, 0xFF], // 11 Bright Magenta
+    [0x00, 0xFF, 0x00], // 12 Bright Green
+    [0x00, 0xFF, 0xFF], // 13 Bright Cyan
+    [0xFF, 0xFF, 0x00], // 14 Bright Yellow
+    [0xFF, 0xFF, 0xFF]  // 15 Bright White
+  ];
+  const PALETTE_U32 = new Uint32Array(
+    PALETTE_RGB.map(([r, g, b]) => (0xFF << 24) | (b << 16) | (g << 8) | r)
+  );
+
+  // Colour constants
+  const COL = {
+    BLACK: 0, BLUE: 1, RED: 2, MAGENTA: 3,
+    GREEN: 4, CYAN: 5, YELLOW: 6, WHITE: 7
+  };
+
+  function makeAttr(ink, paper = 0, bright = 1, flash = 0) {
+    return ((flash & 1) << 7) | ((bright & 1) << 6) | ((paper & 7) << 3) | (ink & 7);
+  }
+
+  // Simulated ZX Spectrum Video RAM
+  const vramPixels = new Uint8Array(SCREEN_W * SCREEN_H); // 0 = paper, 1 = ink
+  const vramAttrs = new Uint8Array(ATTR_COLS * ATTR_ROWS);
+  let borderColor = COL.BLACK;
+  let borderStripeMode = 0; // >0 draws rainbow loading/explosion border stripes!
+  let globalFrame = 0;
+
+  const canvas = document.getElementById("speccy");
+  const ctx = canvas.getContext("2d", { alpha: false });
+  const frameImg = ctx.createImageData(TOTAL_W, TOTAL_H);
+  const frameU32 = new Uint32Array(frameImg.data.buffer);
+
+  function clearScreen(defaultAttr = makeAttr(COL.WHITE, COL.BLACK, 0, 0)) {
+    vramPixels.fill(0);
+    vramAttrs.fill(defaultAttr);
+  }
+
+  function setAttrCell(cx, cy, ink, paper = 0, bright = 1, flash = 0) {
+    if (cx < 0 || cx >= ATTR_COLS || cy < 0 || cy >= ATTR_ROWS) return;
+    vramAttrs[cy * ATTR_COLS + cx] = makeAttr(ink, paper, bright, flash);
+  }
+
+  function setAttrInkOnly(cx, cy, ink, bright = 1, flash = 0) {
+    if (cx < 0 || cx >= ATTR_COLS || cy < 0 || cy >= ATTR_ROWS) return;
+    const idx = cy * ATTR_COLS + cx;
+    const oldPaper = (vramAttrs[idx] >> 3) & 7;
+    vramAttrs[idx] = makeAttr(ink, oldPaper, bright, flash);
+  }
+
+  function plotPixel(x, y, on = 1) {
+    const ix = x | 0;
+    const iy = y | 0;
+    if (ix < 0 || ix >= SCREEN_W || iy < 0 || iy >= SCREEN_H) return;
+    vramPixels[iy * SCREEN_W + ix] = on ? 1 : 0;
+  }
+
+  function plotPixelWithAttr(x, y, ink, bright = 1, paper = null) {
+    const ix = x | 0;
+    const iy = y | 0;
+    if (ix < 0 || ix >= SCREEN_W || iy < 0 || iy >= SCREEN_H) return;
+    vramPixels[iy * SCREEN_W + ix] = 1;
+    const cx = ix >> 3;
+    const cy = iy >> 3;
+    if (paper === null) {
+      setAttrInkOnly(cx, cy, ink, bright, 0);
+    } else {
+      setAttrCell(cx, cy, ink, paper, bright, 0);
+    }
+  }
+
+  function fillRectPixels(x, y, w, h, on = 1) {
+    const x0 = Math.max(0, x | 0);
+    const y0 = Math.max(0, y | 0);
+    const x1 = Math.min(SCREEN_W, (x + w) | 0);
+    const y1 = Math.min(SCREEN_H, (y + h) | 0);
+    for (let py = y0; py < y1; py++) {
+      const row = py * SCREEN_W;
+      for (let px = x0; px < x1; px++) {
+        vramPixels[row + px] = on;
+      }
+    }
+  }
+
+  // Render VRAM + Attributes + Spectrum Border to Canvas
+  function flushScreen() {
+    const flashPhase = (globalFrame >> 4) & 1; // Classic ~1.5Hz Spectrum FLASH
+
+    // 1. Draw Spectrum Border (supports solid or 1984 tape-burst stripes!)
+    for (let y = 0; y < TOTAL_H; y++) {
+      let rowBorderCol = PALETTE_U32[borderColor];
+      if (borderStripeMode > 0) {
+        const stripe = ((y + globalFrame * 3) >> 3) & 7;
+        const stripeColors = [COL.RED, COL.YELLOW, COL.GREEN, COL.CYAN, COL.MAGENTA, COL.YELLOW, COL.CYAN, COL.RED];
+        rowBorderCol = PALETTE_U32[8 + stripeColors[stripe]];
+      }
+      const rowOff = y * TOTAL_W;
+      if (y < BORDER || y >= BORDER + SCREEN_H) {
+        for (let x = 0; x < TOTAL_W; x++) frameU32[rowOff + x] = rowBorderCol;
+      } else {
+        for (let x = 0; x < BORDER; x++) frameU32[rowOff + x] = rowBorderCol;
+        for (let x = BORDER + SCREEN_W; x < TOTAL_W; x++) frameU32[rowOff + x] = rowBorderCol;
+      }
+    }
+
+    // 2. Draw 256x192 active pixel + attribute cells
+    for (let py = 0; py < SCREEN_H; py++) {
+      const cy = py >> 3;
+      const attrRowOff = cy * ATTR_COLS;
+      const pixRowOff = py * SCREEN_W;
+      const outRowOff = (py + BORDER) * TOTAL_W + BORDER;
+
+      for (let cx = 0; cx < ATTR_COLS; cx++) {
+        const attr = vramAttrs[attrRowOff + cx];
+        const flash = (attr >> 7) & 1;
+        const bright = ((attr >> 6) & 1) ? 8 : 0;
+        let paperIdx = ((attr >> 3) & 7) + bright;
+        let inkIdx = (attr & 7) + bright;
+        if (flash && flashPhase) {
+          const tmp = inkIdx;
+          inkIdx = paperIdx;
+          paperIdx = tmp;
+        }
+        const inkU32 = PALETTE_U32[inkIdx];
+        const paperU32 = PALETTE_U32[paperIdx];
+        const pxBase = cx << 3;
+
+        for (let bit = 0; bit < 8; bit++) {
+          frameU32[outRowOff + pxBase + bit] = vramPixels[pixRowOff + pxBase + bit] ? inkU32 : paperU32;
+        }
+      }
+    }
+
+    ctx.putImageData(frameImg, 0, 0);
+  }
+
+  // =========================================================================
+  // 2. CLASSIC 8x8 ZX SPECTRUM FONT & TEXT RENDERER
+  // =========================================================================
+  const FONT = {
+    " ": [0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00],
+    "A": [0x3C,0x66,0x66,0x7E,0x66,0x66,0x66,0x00],
+    "B": [0x7C,0x66,0x66,0x7C,0x66,0x66,0x7C,0x00],
+    "C": [0x3C,0x66,0x60,0x60,0x60,0x66,0x3C,0x00],
+    "D": [0x78,0x6C,0x66,0x66,0x66,0x6C,0x78,0x00],
+    "E": [0x7E,0x60,0x60,0x78,0x60,0x60,0x7E,0x00],
+    "F": [0x7E,0x60,0x60,0x78,0x60,0x60,0x60,0x00],
+    "G": [0x3C,0x66,0x60,0x6E,0x66,0x66,0x3E,0x00],
+    "H": [0x66,0x66,0x66,0x7E,0x66,0x66,0x66,0x00],
+    "I": [0x3C,0x18,0x18,0x18,0x18,0x18,0x3C,0x00],
+    "J": [0x1E,0x0C,0x0C,0x0C,0x6C,0x6C,0x38,0x00],
+    "K": [0x66,0x6C,0x78,0x70,0x78,0x6C,0x66,0x00],
+    "L": [0x60,0x60,0x60,0x60,0x60,0x60,0x7E,0x00],
+    "M": [0x63,0x77,0x7F,0x6B,0x63,0x63,0x63,0x00],
+    "N": [0x66,0x76,0x7E,0x7E,0x6E,0x66,0x66,0x00],
+    "O": [0x3C,0x66,0x66,0x66,0x66,0x66,0x3C,0x00],
+    "P": [0x7C,0x66,0x66,0x7C,0x60,0x60,0x60,0x00],
+    "Q": [0x3C,0x66,0x66,0x66,0x6A,0x6C,0x36,0x00],
+    "R": [0x7C,0x66,0x66,0x7C,0x6C,0x66,0x66,0x00],
+    "S": [0x3C,0x66,0x60,0x3C,0x06,0x66,0x3C,0x00],
+    "T": [0x7E,0x18,0x18,0x18,0x18,0x18,0x18,0x00],
+    "U": [0x66,0x66,0x66,0x66,0x66,0x66,0x3C,0x00],
+    "V": [0x66,0x66,0x66,0x66,0x66,0x3C,0x18,0x00],
+    "W": [0x63,0x63,0x63,0x6B,0x7F,0x77,0x63,0x00],
+    "X": [0x66,0x66,0x3C,0x18,0x3C,0x66,0x66,0x00],
+    "Y": [0x66,0x66,0x66,0x3C,0x18,0x18,0x18,0x00],
+    "Z": [0x7E,0x06,0x0C,0x18,0x30,0x60,0x7E,0x00],
+    "0": [0x3C,0x66,0x6E,0x76,0x66,0x66,0x3C,0x00],
+    "1": [0x18,0x38,0x18,0x18,0x18,0x18,0x7E,0x00],
+    "2": [0x3C,0x66,0x06,0x1C,0x30,0x60,0x7E,0x00],
+    "3": [0x3C,0x66,0x06,0x1C,0x06,0x66,0x3C,0x00],
+    "4": [0x0C,0x1C,0x3C,0x6C,0x7E,0x0C,0x0C,0x00],
+    "5": [0x7E,0x60,0x7C,0x06,0x06,0x66,0x3C,0x00],
+    "6": [0x3C,0x60,0x60,0x7C,0x66,0x66,0x3C,0x00],
+    "7": [0x7E,0x06,0x0C,0x18,0x30,0x30,0x30,0x00],
+    "8": [0x3C,0x66,0x66,0x3C,0x66,0x66,0x3C,0x00],
+    "9": [0x3C,0x66,0x66,0x3E,0x06,0x06,0x3C,0x00],
+    ":": [0x00,0x18,0x18,0x00,0x18,0x18,0x00,0x00],
+    "!": [0x18,0x18,0x18,0x18,0x18,0x00,0x18,0x00],
+    ".": [0x00,0x00,0x00,0x00,0x00,0x18,0x18,0x00],
+    ",": [0x00,0x00,0x00,0x00,0x00,0x18,0x18,0x30],
+    "-": [0x00,0x00,0x00,0x7E,0x00,0x00,0x00,0x00],
+    "/": [0x02,0x06,0x0C,0x18,0x30,0x60,0x40,0x00],
+    "[": [0x3C,0x30,0x30,0x30,0x30,0x30,0x3C,0x00],
+    "]": [0x3C,0x0C,0x0C,0x0C,0x0C,0x0C,0x3C,0x00],
+    "'": [0x18,0x18,0x30,0x00,0x00,0x00,0x00,0x00],
+    "(": [0x0C,0x18,0x30,0x30,0x30,0x18,0x0C,0x00],
+    ")": [0x30,0x18,0x0C,0x0C,0x0C,0x18,0x30,0x00],
+    "*": [0x00,0x36,0x7F,0x7F,0x3E,0x1C,0x08,0x00], // Filled Heart UDG
+    "~": [0x00,0x36,0x49,0x41,0x22,0x14,0x08,0x00]  // Empty Heart UDG
+  };
+
+  function drawChar(col, row, ch, ink, paper = 0, bright = 1, flash = 0) {
+    if (col < 0 || col >= ATTR_COLS || row < 0 || row >= ATTR_ROWS) return;
+    const glyph = FONT[ch.toUpperCase()] || FONT[" "];
+    setAttrCell(col, row, ink, paper, bright, flash);
+    const x0 = col * 8;
+    const y0 = row * 8;
+    for (let r = 0; r < 8; r++) {
+      const bits = glyph[r];
+      const vRow = (y0 + r) * SCREEN_W;
+      for (let c = 0; c < 8; c++) {
+        vramPixels[vRow + x0 + c] = (bits & (0x80 >> c)) ? 1 : 0;
+      }
+    }
+  }
+
+  function drawText(col, row, text, ink, paper = 0, bright = 1, flash = 0) {
+    for (let i = 0; i < text.length; i++) {
+      drawChar(col + i, row, text[i], ink, paper, bright, flash);
+    }
+  }
+
+  function drawCenteredText(row, text, ink, paper = 0, bright = 1, flash = 0) {
+    const col = Math.floor((ATTR_COLS - text.length) / 2);
+    drawText(col, row, text, ink, paper, bright, flash);
+  }
+
+  // Double-height / double-width chunky Spectrum banner text (with rainbow banding!)
+  function drawBigText(startX, startY, text, rainbowMode = false, fixedInk = COL.WHITE) {
+    const bandColors = [COL.RED, COL.YELLOW, COL.GREEN, COL.CYAN, COL.MAGENTA];
+    for (let i = 0; i < text.length; i++) {
+      const glyph = FONT[text[i].toUpperCase()] || FONT[" "];
+      const gx = startX + i * 16;
+      for (let r = 0; r < 8; r++) {
+        const bits = glyph[r];
+        for (let c = 0; c < 8; c++) {
+          if (bits & (0x80 >> c)) {
+            const px = gx + c * 2;
+            const py = startY + r * 2;
+            const col = rainbowMode ? bandColors[Math.floor((r * 2) / 4) % bandColors.length] : fixedInk;
+            plotPixelWithAttr(px, py, col, 1, 0);
+            plotPixelWithAttr(px + 1, py, col, 1, 0);
+            plotPixelWithAttr(px, py + 1, col, 1, 0);
+            plotPixelWithAttr(px + 1, py + 1, col, 1, 0);
+          }
+        }
+      }
+    }
+  }
+
+  // =========================================================================
+  // 3. PIXEL-ART SPRITES (ASCII BITMAPS)
+  // =========================================================================
+  function compileSprite(rows) {
+    const h = rows.length;
+    const w = rows[0].length;
+    const data = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        data[y * w + x] = rows[y][x] === "#" ? 1 : 0;
+      }
+    }
+    return { w, h, data };
+  }
+
+  function drawSprite(sprite, x, y, ink, bright = 1, flipX = false, colourTailCol = null) {
+    const ix = Math.round(x);
+    const iy = Math.round(y);
+    for (let sy = 0; sy < sprite.h; sy++) {
+      const py = iy + sy;
+      if (py < 0 || py >= SCREEN_H) continue;
+      for (let sx = 0; sx < sprite.w; sx++) {
+        const srcX = flipX ? (sprite.w - 1 - sx) : sx;
+        if (sprite.data[sy * sprite.w + srcX]) {
+          const px = ix + sx;
+          if (px < 0 || px >= SCREEN_W) continue;
+          let useInk = ink;
+          if (colourTailCol !== null) {
+            const isRear = flipX ? (sx >= sprite.w - 6) : (sx < 6);
+            if (isRear) useInk = colourTailCol;
+          }
+          plotPixelWithAttr(px, py, useInk, bright, null);
+        }
+      }
+    }
+  }
+
+  // -- Gameplay Unicorn (24x16, facing RIGHT by default) --
+  const UNICORN_IDLE_A = compileSprite([
+    "......................#.",
+    ".....................##.",
+    "..................##.#..",
+    ".................#####..",
+    "................#####.#.",
+    "................#######.",
+    "...............######...",
+    "......################..",
+    "....##################..",
+    "..###.###############...",
+    ".##...###############...",
+    ".#.....###.......###....",
+    ".......##.........##....",
+    ".......##.........##....",
+    ".......##.........##....",
+    "......###........###...."
+  ]);
+
+  const UNICORN_WALK_B = compileSprite([
+    "......................#.",
+    ".....................##.",
+    "..................##.#..",
+    ".................#####..",
+    "................#####.#.",
+    "................#######.",
+    "...............######...",
+    "......################..",
+    "....##################..",
+    ".####.###############...",
+    ".#....###############...",
+    "......###........###....",
+    ".....##...........##....",
+    "....##.............##...",
+    "....###...........###...",
+    "........................"
+  ]);
+
+  const UNICORN_HEAD_NOD = compileSprite([
+    "........................",
+    "......................#.",
+    ".....................##.",
+    "..................##.#..",
+    ".................#####..",
+    "................#####.#.",
+    "...............########.",
+    "......################..",
+    "....##################..",
+    "..###.###############...",
+    ".##...###############...",
+    ".#.....###.......###....",
+    ".......##.........##....",
+    ".......##.........##....",
+    ".......##.........##....",
+    "......###........###...."
+  ]);
+
+  const UNICORN_TAIL_TWITCH = compileSprite([
+    "......................#.",
+    ".....................##.",
+    "..................##.#..",
+    ".................#####..",
+    "................#####.#.",
+    "................#######.",
+    "..###..........######...",
+    ".##...################..",
+    ".#...#################..",
+    "......###############...",
+    "......###############...",
+    ".......###.......###....",
+    ".......##.........##....",
+    ".......##.........##....",
+    ".......##.........##....",
+    "......###........###...."
+  ]);
+
+  // Firing Stage 1: Tail raised high!
+  const UNICORN_TAIL_UP = compileSprite([
+    "......................#.",
+    ".....................##.",
+    ".###..............##.#..",
+    "##..#............#####..",
+    "#....#..........#####.#.",
+    ".....#..........#######.",
+    "......#........######...",
+    "......################..",
+    "......################..",
+    "......###############...",
+    "......###############...",
+    ".......###.......###....",
+    ".......##.........##....",
+    ".......##.........##....",
+    ".......##.........##....",
+    "......###........###...."
+  ]);
+
+  // -- Meteorite Sprites --
+  const METEOR_SMALL = compileSprite([
+    "...####...",
+    "..######..",
+    ".###.###..",
+    "########..",
+    "########.#",
+    ".########.",
+    ".###.####.",
+    "..######..",
+    "...####...",
+    "....##...."
+  ]);
+
+  const METEOR_MED = compileSprite([
+    "....######....",
+    "..##########..",
+    ".####..######.",
+    ".############.",
+    "####.#########",
+    "##############",
+    "###########.##",
+    "##############",
+    ".############.",
+    ".#####..#####.",
+    "..##########..",
+    "...########...",
+    "....######....",
+    ".....####....."
+  ]);
+
+  const METEOR_MED_CRACKED = compileSprite([
+    "....######....",
+    "..####..####..",
+    ".####....####.",
+    ".#####..#####.",
+    "####....######",
+    "#####..#######",
+    "####....###.##",
+    "#####..#######",
+    ".####..######.",
+    ".#####..#####.",
+    "..###....###..",
+    "...########...",
+    "....######....",
+    ".....####....."
+  ]);
+
+  const METEOR_LARGE = compileSprite([
+    "......########......",
+    "....############....",
+    "..################..",
+    ".#####..###########.",
+    ".##################.",
+    "#####....###########",
+    "####################",
+    "##########..########",
+    "###########..#######",
+    "####################",
+    "####..##############",
+    "#####..#############",
+    ".##################.",
+    ".########..########.",
+    "..################..",
+    "...##############...",
+    ".....##########.....",
+    ".......######......."
+  ]);
+
+  const METEOR_LARGE_CRACKED = compileSprite([
+    "......########......",
+    "....####....####....",
+    "..######....######..",
+    ".#####........#####.",
+    ".#######....#######.",
+    "#####....##..#######",
+    "#######......#######",
+    "#########....#######",
+    "##########....######",
+    "#######..#..########",
+    "####....############",
+    "#####..#############",
+    ".########....######.",
+    ".#####......#######.",
+    "..######....######..",
+    "...##############...",
+    ".....###....###.....",
+    ".......######......."
+  ]);
+
+  // -- Large Title Screen Unicorn (40x28) --
+  const TITLE_UNICORN = compileSprite([
+    ".....................................#..",
+    "....................................##..",
+    "...................................###..",
+    "..............................###.###...",
+    ".............................########...",
+    "............................##########..",
+    "...........................#######..##..",
+    "..........................############..",
+    ".........................#############..",
+    "........................###########.....",
+    "..........####.........##########.......",
+    "........#######.......##########........",
+    "......##########################........",
+    ".....###########################........",
+    "....############################........",
+    "...###.########################.........",
+    "..##...########################.........",
+    ".##....########################.........",
+    ".#.....########################.........",
+    ".......#####............######..........",
+    ".......####..............#####..........",
+    ".......####..............####...........",
+    ".......###...............####...........",
+    ".......###...............###............",
+    ".......###...............###............",
+    "......####..............####............",
+    "......####..............####............",
+    "........................................"
+  ]);
+
+  // -- Game Over Exhausted & Embarrassed Unicorn (36x24) --
+  const GAMEOVER_UNICORN = compileSprite([
+    "....................................",
+    ".........................###........",
+    "........................#####.......",
+    ".......................###.###......",
+    "......................#########.....",
+    ".....................##.#...#.##....",
+    ".....................###########....",
+    "....................###########.....",
+    "...........####################.....",
+    ".........######################.....",
+    ".......########################.....",
+    ".....##########################.....",
+    "...###.#######################......",
+    "..##...#######################......",
+    ".##....#######################......",
+    ".#.....#######################......",
+    ".......#####...........######.......",
+    "......######...........######.......",
+    ".....#####..............######......",
+    "....####.................#####......",
+    "...####...................#####.....",
+    "....................................",
+    "....................................",
+    "...................................."
+  ]);
+
+  // =========================================================================
+  // 4. WEB AUDIO 1-BIT ZX SPECTRUM BEEPER SOUND ENGINE
+  // =========================================================================
+  const SoundEngine = (() => {
+    let ctxAudio = null;
+    let muted = false;
+    let noiseBuffer = null;
+
+    function ensureCtx() {
+      if (muted) return null;
+      if (!ctxAudio) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        ctxAudio = new AC();
+        // Create 1-bit quantized white noise buffer for Spectrum crunch
+        const len = Math.floor(ctxAudio.sampleRate * 0.5);
+        noiseBuffer = ctxAudio.createBuffer(1, len, ctxAudio.sampleRate);
+        const ch = noiseBuffer.getChannelData(0);
+        let hold = 1;
+        for (let i = 0; i < len; i++) {
+          if (i % 6 === 0) hold = Math.random() > 0.5 ? 1 : -1;
+          ch[i] = hold;
+        }
+      }
+      if (ctxAudio.state === "suspended") {
+        ctxAudio.resume().catch(() => {});
+      }
+      return ctxAudio;
+    }
+
+    function setPaused(paused) {
+      if (!ctxAudio) return;
+      if (paused) {
+        if (ctxAudio.state === "running") {
+          ctxAudio.suspend().catch(() => {});
+        }
+      } else if (!muted) {
+        if (ctxAudio.state === "suspended") {
+          ctxAudio.resume().catch(() => {});
+        }
+      }
+    }
+
+    function beepTone(freqStart, freqEnd, duration, vol = 0.08, type = "square", delay = 0) {
+      const ac = ensureCtx();
+      if (!ac) return;
+      const now = ac.currentTime + delay;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(Math.max(30, freqStart), now);
+      if (freqEnd !== freqStart) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(30, freqEnd), now + duration);
+      }
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.01);
+    }
+
+    function noiseBurst(duration, cutoff = 900, vol = 0.1, delay = 0, q = 2) {
+      const ac = ensureCtx();
+      if (!ac || !noiseBuffer) return;
+      const now = ac.currentTime + delay;
+      const src = ac.createBufferSource();
+      src.buffer = noiseBuffer;
+      const filter = ac.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(cutoff, now);
+      filter.Q.setValueAtTime(q, now);
+      const gain = ac.createGain();
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ac.destination);
+      src.start(now);
+      src.stop(now + duration + 0.01);
+    }
+
+    // Hilarious 8-bit fart synthesizer + magical rainbow chime!
+    function playFart(level) {
+      const ac = ensureCtx();
+      if (!ac) return;
+      const now = ac.currentTime;
+
+      if (level === 1) {
+        const osc = ac.createOscillator();
+        const lfo = ac.createOscillator();
+        const lfoGain = ac.createGain();
+        const gain = ac.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(145, now);
+        osc.frequency.exponentialRampToValueAtTime(75, now + 0.14);
+        lfo.frequency.setValueAtTime(34, now);
+        lfoGain.gain.setValueAtTime(28, now);
+        lfo.connect(lfoGain);
+        lfoGain.connect(osc.frequency);
+        gain.gain.setValueAtTime(0.11, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(now); lfo.start(now);
+        osc.stop(now + 0.16); lfo.stop(now + 0.16);
+        beepTone(520, 980, 0.09, 0.04, "square", 0.05);
+      } else if (level === 2) {
+        const osc = ac.createOscillator();
+        const lfo = ac.createOscillator();
+        const lfoGain = ac.createGain();
+        const gain = ac.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(125, now);
+        osc.frequency.linearRampToValueAtTime(68, now + 0.11);
+        osc.frequency.linearRampToValueAtTime(102, now + 0.16);
+        osc.frequency.exponentialRampToValueAtTime(55, now + 0.27);
+        lfo.frequency.setValueAtTime(28, now);
+        lfoGain.gain.setValueAtTime(34, now);
+        lfo.connect(lfoGain);
+        lfoGain.connect(osc.frequency);
+        gain.gain.setValueAtTime(0.13, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(now); lfo.start(now);
+        osc.stop(now + 0.29); lfo.stop(now + 0.29);
+        noiseBurst(0.16, 420, 0.06, 0.02, 1.5);
+        beepTone(440, 440, 0.04, 0.04, "square", 0.05);
+        beepTone(587, 587, 0.04, 0.04, "square", 0.09);
+        beepTone(880, 1174, 0.08, 0.04, "square", 0.13);
+      } else {
+        const osc = ac.createOscillator();
+        const lfo = ac.createOscillator();
+        const lfoGain = ac.createGain();
+        const gain = ac.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(105, now);
+        osc.frequency.linearRampToValueAtTime(52, now + 0.18);
+        osc.frequency.linearRampToValueAtTime(88, now + 0.25);
+        osc.frequency.exponentialRampToValueAtTime(42, now + 0.42);
+        lfo.frequency.setValueAtTime(24, now);
+        lfoGain.gain.setValueAtTime(42, now);
+        lfo.connect(lfoGain);
+        lfoGain.connect(osc.frequency);
+        gain.gain.setValueAtTime(0.16, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.43);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(now); lfo.start(now);
+        osc.stop(now + 0.44); lfo.stop(now + 0.44);
+        noiseBurst(0.32, 320, 0.09, 0.0, 1.2);
+        const notes = [523, 659, 784, 1046, 1318];
+        notes.forEach((f, idx) => beepTone(f, f * 1.05, 0.06, 0.05, "square", 0.04 + idx * 0.04));
+      }
+    }
+
+    function playIdleSqueak() {
+      beepTone(280, 160, 0.06, 0.035, "square", 0);
+    }
+
+    function playDryClick() {
+      beepTone(140, 90, 0.035, 0.035, "square", 0);
+    }
+
+    function playStep() {
+      beepTone(190, 140, 0.018, 0.015, "square", 0);
+    }
+
+    function playRockThud() {
+      beepTone(210, 95, 0.07, 0.06, "square", 0);
+      noiseBurst(0.06, 650, 0.06, 0, 2);
+    }
+
+    function playExplosion(big = false) {
+      const dur = big ? 0.34 : 0.2;
+      beepTone(big ? 280 : 340, 55, dur, big ? 0.09 : 0.06, "square", 0);
+      noiseBurst(dur, big ? 550 : 800, big ? 0.14 : 0.09, 0, 1.0);
+    }
+
+    function playGroundHit() {
+      beepTone(180, 45, 0.32, 0.11, "square", 0);
+      beepTone(110, 38, 0.32, 0.09, "sawtooth", 0.04);
+      noiseBurst(0.35, 350, 0.14, 0, 0.9);
+    }
+
+    function playGameOver() {
+      const melody = [
+        [392, 0.16, 0.00],
+        [370, 0.16, 0.18],
+        [349, 0.16, 0.36],
+        [330, 0.42, 0.54],
+        [247, 0.16, 0.98],
+        [220, 0.48, 1.16]
+      ];
+      melody.forEach(([f, d, t]) => beepTone(f, f * 0.96, d, 0.08, "square", t));
+    }
+
+    function playHighScoreFanfare() {
+      const notes = [523, 659, 784, 1046, 784, 1046];
+      notes.forEach((f, i) => beepTone(f, f, i === 5 ? 0.25 : 0.09, 0.07, "square", i * 0.1));
+    }
+
+    function playTierUp() {
+      beepTone(440, 660, 0.07, 0.05, "square", 0);
+      beepTone(660, 880, 0.09, 0.05, "square", 0.07);
+    }
+
+    // Simple 1984 Spectrum Beeper Title Tune sequencer
+    const TITLE_MELODY = [
+      523, 0, 659, 784, 659, 0, 587, 659,
+      523, 0, 392, 0, 440, 494, 523, 0,
+      659, 0, 784, 880, 784, 0, 659, 587,
+      523, 587, 659, 440, 392, 0, 0, 0
+    ];
+    let titleNoteIdx = 0;
+
+    function tickTitleTune() {
+      if (muted || !ctxAudio || ctxAudio.state !== "running") return;
+      const freq = TITLE_MELODY[titleNoteIdx];
+      titleNoteIdx = (titleNoteIdx + 1) % TITLE_MELODY.length;
+      if (freq > 0) {
+        beepTone(freq, freq, 0.11, 0.04, "square", 0);
+      }
+    }
+
+    function resetTitleTune() {
+      titleNoteIdx = 0;
+    }
+
+    function toggleMute() {
+      muted = !muted;
+      return muted;
+    }
+
+    return {
+      ensureCtx,
+      setPaused,
+      playFart,
+      playIdleSqueak,
+      playDryClick,
+      playStep,
+      playRockThud,
+      playExplosion,
+      playGroundHit,
+      playGameOver,
+      playHighScoreFanfare,
+      playTierUp,
+      tickTitleTune,
+      resetTitleTune,
+      toggleMute,
+      isMuted: () => muted
+    };
+  })();
+
+  // =========================================================================
+  // 5. GAME STATE & CORE ARCADE SYSTEMS
+  // =========================================================================
+  const STATES = { TITLE: 0, PLAYING: 1, GAMEOVER: 2 };
+  const STORAGE_KEY = "rainbow_rumpus_speccy_highscore";
+  const GROUND_Y = 180;
+  const PLAY_MIN_X = 8;
+  const PLAY_MAX_X = 224; // 256 - 8 - 24
+
+  let gameState = STATES.TITLE;
+  let isPaused = false;
+  let score = 0;
+  let highScore = 0;
+  let isNewRecord = false;
+  let lives = 3;
+  let difficultyTier = 0; // 0:EASY, 1:MOD, 2:HARD, 3:RUMPUS
+  let tierBannerText = "";
+  let tierBannerTimer = 0;
+  let borderFlashTimer = 0;
+  let borderFlashColor = COL.BLACK;
+
+  // Load saved high score safely
+  try {
+    const saved = parseInt(localStorage.getItem(STORAGE_KEY), 10);
+    if (!Number.isNaN(saved) && saved > 0) highScore = saved;
+  } catch (_) {}
+
+  function saveHighScore(val) {
+    try { localStorage.setItem(STORAGE_KEY, String(val)); } catch (_) {}
+  }
+
+  // Background stars & clouds
+  const stars = Array.from({ length: 34 }, () => ({
+    x: 8 + Math.floor(Math.random() * (SCREEN_W - 16)),
+    y: 20 + Math.floor(Math.random() * 134),
+    phase: Math.floor(Math.random() * 120),
+    speed: 1 + Math.floor(Math.random() * 3),
+    ink: [COL.WHITE, COL.CYAN, COL.YELLOW, COL.BLUE][Math.floor(Math.random() * 4)]
+  }));
+
+  const clouds = [
+    { x: 24, y: 42, w: 28, speed: 0.08 },
+    { x: 148, y: 66, w: 34, speed: 0.05 },
+    { x: 210, y: 34, w: 22, speed: 0.07 }
+  ];
+
+  // Title-screen demo meteors
+  const titleMeteors = [
+    { x: 26, y: 60, type: "small", speed: 0.65 },
+    { x: 196, y: 42, type: "med", speed: 0.45 },
+    { x: 226, y: 92, type: "small", speed: 0.7 }
+  ];
+
+  // Player Unicorn object
+  const unicorn = {
+    x: 116,
+    y: GROUND_Y - 16,
+    w: 24,
+    h: 16,
+    speed: 2.3,
+    facingRight: true,
+    walkFrame: 0,
+    walkTick: 0,
+    isMoving: false,
+    // Charge system (0..90)
+    charge: 60,
+    maxCharge: 90,
+    // Firing 3-stage state machine
+    fireStage: 0, // 0=none, 1=tail-raise, 2=cloud+launch
+    fireTimer: 0,
+    pendingLevel: 1,
+    fireCooldown: 0,
+    // Idle animation & cosmetic fart
+    idleTimer: 0,
+    headNodTimer: 0,
+    tailTwitchTimer: 0,
+    embarrassedTimer: 0,
+    // Damage blink
+    hurtTimer: 0
+  };
+
+  // Active entities
+  let projectiles = [];
+  let meteorites = [];
+  let particles = [];
+  let puffs = []; // Both Stage-2 firing puffs & cosmetic idle puffs
+  let nextMeteorId = 1;
+  let spawnTimer = 50;
+
+  // Input tracking
+  const keys = Object.create(null);
+
+  function getRearLaunchX() {
+    return unicorn.facingRight ? unicorn.x + 2 : unicorn.x + unicorn.w - 4;
+  }
+
+  function startNewGame() {
+    SoundEngine.ensureCtx();
+    gameState = STATES.PLAYING;
+    isPaused = false;
+    SoundEngine.setPaused(false);
+    score = 0;
+    isNewRecord = false;
+    lives = 3;
+    difficultyTier = 0;
+    tierBannerText = "";
+    tierBannerTimer = 0;
+    borderFlashTimer = 0;
+    borderStripeMode = 0;
+
+    unicorn.x = 116;
+    unicorn.facingRight = true;
+    unicorn.charge = 60;
+    unicorn.fireStage = 0;
+    unicorn.fireTimer = 0;
+    unicorn.fireCooldown = 0;
+    unicorn.idleTimer = 0;
+    unicorn.headNodTimer = 0;
+    unicorn.tailTwitchTimer = 0;
+    unicorn.embarrassedTimer = 0;
+    unicorn.hurtTimer = 0;
+
+    projectiles = [];
+    meteorites = [];
+    particles = [];
+    puffs = [];
+    spawnTimer = 28;
+  }
+
+  function triggerGameOver() {
+    gameState = STATES.GAMEOVER;
+    isPaused = false;
+    SoundEngine.setPaused(false);
+    borderStripeMode = 0;
+    borderFlashTimer = 25;
+    borderFlashColor = COL.RED;
+    if (isNewRecord) {
+      SoundEngine.playHighScoreFanfare();
+    } else {
+      SoundEngine.playGameOver();
+    }
+  }
+
+  // =========================================================================
+  // 6. RAINBOW FART MECHANIC & 3-STAGE CHARGE SYSTEM
+  // =========================================================================
+  function tryFire() {
+    if (gameState !== STATES.PLAYING || isPaused) return;
+    if (unicorn.fireStage !== 0 || unicorn.fireCooldown > 0) return;
+
+    let level = 0;
+    let cost = 0;
+    if (unicorn.charge >= 90) {
+      level = 3;
+      cost = 90;
+    } else if (unicorn.charge >= 60) {
+      level = 2;
+      cost = 60;
+    } else if (unicorn.charge >= 30) {
+      level = 1;
+      cost = 30;
+    } else {
+      SoundEngine.playDryClick();
+      unicorn.fireCooldown = 10;
+      return;
+    }
+
+    unicorn.charge -= cost;
+    unicorn.pendingLevel = level;
+    unicorn.fireStage = 1; // Stage 1: Raise tail!
+    unicorn.fireTimer = 0;
+    unicorn.fireCooldown = level === 3 ? 20 : 13;
+    unicorn.idleTimer = 0;
+    unicorn.embarrassedTimer = 0;
+  }
+
+  function spawnCloudPuff(x, y, scale, cosmetic = false) {
+    const count = cosmetic ? 6 : (scale === 3 ? 16 : scale === 2 ? 12 : 9);
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const spd = (cosmetic ? 0.18 : 0.35) + Math.random() * (cosmetic ? 0.25 : 0.6);
+      puffs.push({
+        x: x + (Math.random() - 0.5) * 4,
+        y: y + (Math.random() - 0.5) * 3,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd * 0.6 - 0.1,
+        life: cosmetic ? 18 + Math.floor(Math.random() * 10) : 12 + Math.floor(Math.random() * 8),
+        maxLife: 28,
+        ink: COL.WHITE
+      });
+    }
+  }
+
+  function launchRainbowProjectile(level) {
+    const rearX = getRearLaunchX();
+    let w = 8;
+    let h = 24;
+    let damage = 1;
+    let speed = 4.0;
+    let piercing = false;
+
+    if (level === 2) {
+      w = 16;
+      h = 32;
+      damage = 2;
+      speed = 4.2;
+    } else if (level === 3) {
+      w = 24;
+      h = 40;
+      damage = 5;
+      speed = 4.5;
+      piercing = true;
+      borderStripeMode = 18;
+    }
+
+    const px = Math.max(PLAY_MIN_X, Math.min(SCREEN_W - PLAY_MIN_X - w, Math.round(rearX - w / 2)));
+    const py = unicorn.y - 4;
+
+    projectiles.push({
+      x: px,
+      y: py,
+      w,
+      h,
+      speed,
+      damage,
+      level,
+      piercing,
+      hitSet: new Set()
+    });
+
+    SoundEngine.playFart(level);
+  }
+
+  // =========================================================================
+  // 7. METEORITES, DIFFICULTY PROGRESSION & COLLISIONS
+  // =========================================================================
+  function getDifficultyParams() {
+    let tier = 0;
+    let maxMeteors = 3;
+    let spawnBase = 88;
+    let speedMult = 1.0;
+    let weights = { small: 0.78, med: 0.22, large: 0.0 };
+
+    if (score >= 500) {
+      tier = 3;
+      const extra = Math.min(0.45, (score - 500) / 1500);
+      maxMeteors = 7;
+      spawnBase = 40;
+      speedMult = 1.42 + extra;
+      weights = { small: 0.40, med: 0.35, large: 0.25 };
+    } else if (score >= 250) {
+      tier = 2;
+      maxMeteors = 5;
+      spawnBase = 54;
+      speedMult = 1.26;
+      weights = { small: 0.48, med: 0.34, large: 0.18 };
+    } else if (score >= 100) {
+      tier = 1;
+      maxMeteors = 4;
+      spawnBase = 68;
+      speedMult = 1.12;
+      weights = { small: 0.58, med: 0.32, large: 0.10 };
+    } else {
+      tier = 0;
+      maxMeteors = score >= 50 ? 3 : 2;
+      spawnBase = score >= 50 ? 78 : 96;
+      speedMult = 0.92 + (score / 100) * 0.15;
+      weights = { small: score >= 30 ? 0.75 : 0.9, med: score >= 30 ? 0.25 : 0.1, large: 0.0 };
+    }
+
+    return { tier, maxMeteors, spawnBase, speedMult, weights };
+  }
+
+  function spawnMeteorite(params) {
+    const r = Math.random();
+    let type = "small";
+    if (r > params.weights.small + params.weights.med) {
+      type = "large";
+    } else if (r > params.weights.small) {
+      type = "med";
+    }
+
+    let w = 10, h = 10, hp = 1, pts = 10, baseSpeed = 1.05;
+    if (type === "med") {
+      w = 14; h = 14; hp = 2; pts = 25; baseSpeed = 0.74;
+    } else if (type === "large") {
+      w = 20; h = 18; hp = 3; pts = 50; baseSpeed = 0.50;
+    }
+
+    const x = PLAY_MIN_X + Math.floor(Math.random() * (SCREEN_W - PLAY_MIN_X * 2 - w));
+    const speed = baseSpeed * params.speedMult * (0.92 + Math.random() * 0.2);
+
+    meteorites.push({
+      id: nextMeteorId++,
+      type,
+      x,
+      y: 18,
+      w,
+      h,
+      hp,
+      maxHp: hp,
+      pts,
+      speed,
+      flashTimer: 0
+    });
+  }
+
+  function spawnExplosion(cx, cy, count, paletteColors, speedScale = 1.0) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = (0.6 + Math.random() * 2.2) * speedScale;
+      particles.push({
+        x: cx,
+        y: cy,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 0.35,
+        life: 14 + Math.floor(Math.random() * 14),
+        ink: paletteColors[Math.floor(Math.random() * paletteColors.length)]
+      });
+    }
+  }
+
+  function addScore(pts) {
+    score += pts;
+    if (score > highScore) {
+      highScore = score;
+      isNewRecord = true;
+      saveHighScore(highScore);
+    }
+    const nextTier = getDifficultyParams().tier;
+    if (nextTier > difficultyTier) {
+      difficultyTier = nextTier;
+      const names = ["EASY", "MODERATE MODE!", "DIFFICULT MODE!", "RUMPUS MODE!"];
+      tierBannerText = names[difficultyTier];
+      tierBannerTimer = 85;
+      SoundEngine.playTierUp();
+    }
+  }
+
+  function loseLife(impactX, impactY) {
+    if (lives <= 0) return;
+    lives -= 1;
+    unicorn.hurtTimer = 35;
+    borderFlashTimer = 14;
+    borderFlashColor = COL.RED;
+    SoundEngine.playGroundHit();
+    spawnExplosion(impactX, impactY, 22, [COL.RED, COL.YELLOW, COL.WHITE], 1.25);
+
+    if (lives <= 0) {
+      triggerGameOver();
+    }
+  }
+
+  // =========================================================================
+  // 8. 50HZ UPDATE LOOP
+  // =========================================================================
+  function updateTitle() {
+    if (globalFrame % 8 === 0) {
+      SoundEngine.tickTitleTune();
+    }
+    for (const tm of titleMeteors) {
+      tm.y += tm.speed;
+      if (tm.y > 165) {
+        tm.y = 32;
+        tm.x = tm.x < 128 ? 16 + Math.random() * 34 : 185 + Math.random() * 44;
+      }
+    }
+  }
+
+  function updateGameOver() {
+    if (globalFrame % 110 === 40) {
+      spawnCloudPuff(106, 128, 1, true);
+    }
+    updatePuffsAndParticles();
+  }
+
+  function updatePuffsAndParticles() {
+    for (let i = puffs.length - 1; i >= 0; i--) {
+      const p = puffs[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.life -= 1;
+      if (p.life <= 0) puffs.splice(i, 1);
+    }
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.x += pt.vx;
+      pt.y += pt.vy;
+      pt.vy += 0.06;
+      pt.life -= 1;
+      if (pt.life <= 0) particles.splice(i, 1);
+    }
+  }
+
+  function updatePlaying() {
+    if (borderStripeMode > 0) borderStripeMode--;
+    if (borderFlashTimer > 0) borderFlashTimer--;
+    if (tierBannerTimer > 0) tierBannerTimer--;
+    if (unicorn.hurtTimer > 0) unicorn.hurtTimer--;
+    if (unicorn.fireCooldown > 0) unicorn.fireCooldown--;
+
+    for (const c of clouds) {
+      c.x += c.speed;
+      if (c.x > SCREEN_W + 8) c.x = -c.w - 4;
+    }
+
+    const regenRate = difficultyTier === 3 ? 0.72 : 0.62;
+    unicorn.charge = Math.min(unicorn.maxCharge, unicorn.charge + regenRate);
+
+    // Player horizontal movement (ArrowLeft/A and ArrowRight/D; P is Pause)
+    const moveLeft = keys.ArrowLeft || keys.KeyA;
+    const moveRight = keys.ArrowRight || keys.KeyD;
+    unicorn.isMoving = false;
+
+    if (moveLeft && !moveRight) {
+      unicorn.x = Math.max(PLAY_MIN_X, unicorn.x - unicorn.speed);
+      unicorn.facingRight = false;
+      unicorn.isMoving = true;
+    } else if (moveRight && !moveLeft) {
+      unicorn.x = Math.min(PLAY_MAX_X, unicorn.x + unicorn.speed);
+      unicorn.facingRight = true;
+      unicorn.isMoving = true;
+    }
+
+    if (unicorn.isMoving) {
+      unicorn.idleTimer = 0;
+      unicorn.embarrassedTimer = 0;
+      unicorn.walkTick++;
+      if (unicorn.walkTick >= 5) {
+        unicorn.walkTick = 0;
+        unicorn.walkFrame ^= 1;
+        if (unicorn.walkFrame === 1) SoundEngine.playStep();
+      }
+    } else {
+      unicorn.walkFrame = 0;
+      unicorn.walkTick = 0;
+      if (unicorn.fireStage === 0) {
+        unicorn.idleTimer++;
+        if (unicorn.idleTimer % 47 === 0) unicorn.tailTwitchTimer = 6;
+        if (unicorn.idleTimer % 73 === 0) unicorn.headNodTimer = 10;
+        if (unicorn.idleTimer > 0 && unicorn.idleTimer % 185 === 0) {
+          spawnCloudPuff(getRearLaunchX(), unicorn.y + 9, 1, true);
+          SoundEngine.playIdleSqueak();
+          unicorn.embarrassedTimer = 48;
+        }
+      }
+    }
+
+    if (unicorn.tailTwitchTimer > 0) unicorn.tailTwitchTimer--;
+    if (unicorn.headNodTimer > 0) unicorn.headNodTimer--;
+    if (unicorn.embarrassedTimer > 0) unicorn.embarrassedTimer--;
+
+    if (keys.Space) {
+      tryFire();
+    }
+
+    // 3-Stage Firing Animation State Machine
+    if (unicorn.fireStage === 1) {
+      unicorn.fireTimer++;
+      if (unicorn.fireTimer === 3) {
+        spawnCloudPuff(getRearLaunchX(), unicorn.y + 8, unicorn.pendingLevel, false);
+        unicorn.fireStage = 2;
+      }
+    } else if (unicorn.fireStage === 2) {
+      unicorn.fireTimer++;
+      if (unicorn.fireTimer >= 5) {
+        launchRainbowProjectile(unicorn.pendingLevel);
+        unicorn.fireStage = 0;
+        unicorn.fireTimer = 0;
+      }
+    }
+
+    // Update rainbow projectiles & check meteorite collisions
+    for (let i = projectiles.length - 1; i >= 0; i--) {
+      const pr = projectiles[i];
+      pr.y -= pr.speed;
+
+      if (pr.level === 3 && globalFrame % 2 === 0) {
+        particles.push({
+          x: pr.x + Math.random() * pr.w,
+          y: pr.y + pr.h - 2,
+          vx: (Math.random() - 0.5) * 0.8,
+          vy: 0.4 + Math.random() * 0.5,
+          life: 10,
+          ink: [COL.YELLOW, COL.CYAN, COL.MAGENTA, COL.WHITE][Math.floor(Math.random() * 4)]
+        });
+      }
+
+      let removeProj = false;
+      for (let j = meteorites.length - 1; j >= 0; j--) {
+        const m = meteorites[j];
+        if (pr.hitSet.has(m.id)) continue;
+
+        const overlap =
+          pr.x < m.x + m.w &&
+          pr.x + pr.w > m.x &&
+          pr.y < m.y + m.h &&
+          pr.y + pr.h > m.y;
+
+        if (overlap) {
+          pr.hitSet.add(m.id);
+          m.hp -= pr.damage;
+          m.flashTimer = 6;
+
+          if (m.hp <= 0) {
+            const bigBoom = m.type === "large" || pr.level === 3;
+            spawnExplosion(
+              m.x + m.w / 2,
+              m.y + m.h / 2,
+              bigBoom ? 22 : 13,
+              [COL.RED, COL.YELLOW, COL.CYAN, COL.MAGENTA, COL.WHITE],
+              bigBoom ? 1.2 : 0.9
+            );
+            SoundEngine.playExplosion(bigBoom);
+            addScore(m.pts);
+            meteorites.splice(j, 1);
+          } else {
+            spawnExplosion(m.x + m.w / 2, m.y + m.h, 6, [COL.YELLOW, COL.WHITE], 0.65);
+            SoundEngine.playRockThud();
+          }
+
+          if (!pr.piercing) {
+            removeProj = true;
+            break;
+          }
+        }
+      }
+
+      if (removeProj || pr.y + pr.h < 17) {
+        projectiles.splice(i, 1);
+      }
+    }
+
+    // Meteorite spawning & movement
+    const params = getDifficultyParams();
+    spawnTimer--;
+    if (spawnTimer <= 0) {
+      if (meteorites.length < params.maxMeteors) {
+        spawnMeteorite(params);
+      }
+      spawnTimer = Math.max(24, params.spawnBase + Math.floor((Math.random() - 0.5) * 20));
+    }
+
+    for (let i = meteorites.length - 1; i >= 0; i--) {
+      const m = meteorites[i];
+      m.y += m.speed;
+      if (m.flashTimer > 0) m.flashTimer--;
+
+      const hitUnicorn =
+        m.y + m.h >= unicorn.y + 4 &&
+        m.y <= unicorn.y + unicorn.h &&
+        m.x + m.w > unicorn.x + 3 &&
+        m.x < unicorn.x + unicorn.w - 3;
+
+      const hitGround = m.y + m.h >= GROUND_Y;
+
+      if (hitUnicorn || hitGround) {
+        const ix = m.x + m.w / 2;
+        const iy = Math.min(GROUND_Y - 2, m.y + m.h);
+        meteorites.splice(i, 1);
+        loseLife(ix, iy);
+        if (gameState !== STATES.PLAYING) return;
+      }
+    }
+
+    updatePuffsAndParticles();
+  }
+
+  // =========================================================================
+  // 9. SPECTRUM RENDERING (TITLE, GAMEPLAY, GAME OVER)
+  // =========================================================================
+  function drawSkyAndKingdomBackground() {
+    for (const s of stars) {
+      const tw = (globalFrame * s.speed + s.phase) % 90;
+      if (tw < 65) {
+        plotPixelWithAttr(s.x, s.y, s.ink, tw < 35 ? 1 : 0, 0);
+      }
+    }
+
+    for (const c of clouds) {
+      const cx = Math.round(c.x);
+      for (let dx = 2; dx < c.w - 2; dx++) {
+        if ((dx + cx) % 2 === 0) plotPixelWithAttr(cx + dx, c.y, COL.BLUE, 0, 0);
+        if (dx > 5 && dx < c.w - 5 && (dx + cx) % 2 === 1) {
+          plotPixelWithAttr(cx + dx, c.y - 2, COL.BLUE, 0, 0);
+        }
+        plotPixelWithAttr(cx + dx, c.y + 2, COL.BLUE, 0, 0);
+      }
+    }
+
+    for (let side = 0; side < 2; side++) {
+      const bx = side === 0 ? 0 : 248;
+      for (let y = 158; y < GROUND_Y; y++) {
+        for (let x = 0; x < 8; x++) {
+          if (y === 158 && (x % 2 === 1)) continue;
+          if (y >= 166 && y <= 170 && x >= 3 && x <= 4) continue;
+          plotPixelWithAttr(bx + x, y, COL.MAGENTA, 0, 0);
+        }
+      }
+      for (let y = 152; y < 158; y++) {
+        const w = (y - 151);
+        for (let x = 4 - Math.floor(w / 2); x <= 4 + Math.floor(w / 2); x++) {
+          plotPixelWithAttr(bx + x, y, COL.CYAN, 1, 0);
+        }
+      }
+    }
+
+    for (let x = 0; x < SCREEN_W; x++) {
+      plotPixelWithAttr(x, 180, COL.GREEN, 1, 0);
+      if (x % 3 !== 0) plotPixelWithAttr(x, 181, COL.GREEN, 1, 0);
+      if (x % 2 === 0) plotPixelWithAttr(x, 182, COL.GREEN, 0, 0);
+      for (let y = 184; y < 192; y++) {
+        const brickEdge = (y === 184 || y === 188) || ((x + (y >= 188 ? 4 : 0)) % 8 === 0);
+        if (!brickEdge) {
+          plotPixelWithAttr(x, y, COL.BLUE, 0, 0);
+        } else if (y === 184) {
+          plotPixelWithAttr(x, y, COL.CYAN, 0, 0);
+        }
+      }
+    }
+  }
+
+  function drawRainbowProjectile(pr) {
+    const bands = pr.level === 3
+      ? [COL.RED, COL.YELLOW, COL.GREEN, COL.CYAN, COL.MAGENTA]
+      : pr.level === 2
+      ? [COL.RED, COL.YELLOW, COL.GREEN, COL.CYAN]
+      : [COL.RED, COL.YELLOW, COL.CYAN];
+
+    const bandH = Math.ceil(pr.h / bands.length);
+    const ix = Math.round(pr.x);
+    const iy = Math.round(pr.y);
+
+    for (let sy = 0; sy < pr.h; sy++) {
+      const py = iy + sy;
+      if (py < 17 || py >= GROUND_Y) continue;
+      const bandIdx = Math.min(bands.length - 1, Math.floor(sy / bandH));
+      const col = bands[bandIdx];
+
+      const margin = sy < 2 ? 1 : 0;
+      for (let sx = margin; sx < pr.w - margin; sx++) {
+        if ((sx === 0 || sx === pr.w - 1) && ((sy + globalFrame) % 3 === 0)) continue;
+        plotPixelWithAttr(ix + sx, py, col, 1, 0);
+      }
+    }
+  }
+
+  function drawMeteorite(m) {
+    let spr = METEOR_SMALL;
+    let ink = COL.YELLOW;
+    if (m.type === "med") {
+      spr = m.hp === 1 ? METEOR_MED_CRACKED : METEOR_MED;
+      ink = m.hp === 1 ? COL.CYAN : COL.RED;
+    } else if (m.type === "large") {
+      spr = m.hp < m.maxHp ? METEOR_LARGE_CRACKED : METEOR_LARGE;
+      ink = m.hp === 1 ? COL.WHITE : (m.hp === 2 ? COL.YELLOW : COL.MAGENTA);
+    }
+    if (m.flashTimer > 0) ink = COL.WHITE;
+
+    drawSprite(spr, m.x, m.y, ink, 1, false);
+
+    const flameCount = m.type === "large" ? 5 : m.type === "med" ? 3 : 2;
+    for (let f = 0; f < flameCount; f++) {
+      const fx = m.x + 2 + ((f * 4 + (globalFrame >> 1)) % Math.max(4, m.w - 4));
+      const fy = m.y - 1 - ((globalFrame + f * 3) % 5);
+      if (fy >= 18) {
+        plotPixelWithAttr(fx, fy, (f + globalFrame) % 2 === 0 ? COL.RED : COL.YELLOW, 1, 0);
+      }
+    }
+  }
+
+  function drawGameplayUnicorn() {
+    if (unicorn.hurtTimer > 0 && (unicorn.hurtTimer % 4 < 2)) return;
+
+    let spr = UNICORN_IDLE_A;
+    if (unicorn.fireStage >= 1) {
+      spr = UNICORN_TAIL_UP;
+    } else if (unicorn.isMoving) {
+      spr = unicorn.walkFrame ? UNICORN_WALK_B : UNICORN_IDLE_A;
+    } else if (unicorn.tailTwitchTimer > 0) {
+      spr = UNICORN_TAIL_TWITCH;
+    } else if (unicorn.headNodTimer > 0) {
+      spr = UNICORN_HEAD_NOD;
+    }
+
+    const flip = !unicorn.facingRight;
+    let tailCol = COL.WHITE;
+    if (unicorn.charge >= 90) tailCol = (globalFrame % 6 < 3) ? COL.MAGENTA : COL.CYAN;
+    else if (unicorn.charge >= 60) tailCol = COL.YELLOW;
+    else if (unicorn.charge >= 30) tailCol = COL.MAGENTA;
+
+    drawSprite(spr, unicorn.x, unicorn.y, COL.WHITE, 1, flip, tailCol);
+
+    if (unicorn.embarrassedTimer > 0) {
+      const cheekX = unicorn.facingRight ? unicorn.x + 19 : unicorn.x + 4;
+      const cheekY = unicorn.y + 5;
+      plotPixelWithAttr(cheekX, cheekY, COL.RED, 1, null);
+      plotPixelWithAttr(cheekX - 1, cheekY, COL.RED, 1, null);
+    }
+  }
+
+  function drawHUD() {
+    fillRectPixels(0, 0, SCREEN_W, 16, 0);
+    for (let cy = 0; cy < 2; cy++) {
+      for (let cx = 0; cx < ATTR_COLS; cx++) {
+        setAttrCell(cx, cy, COL.WHITE, COL.BLACK, 1, 0);
+      }
+    }
+
+    const scrStr = String(score).padStart(5, "0");
+    const hiStr = String(highScore).padStart(5, "0");
+
+    drawText(0, 0, `SCR:${scrStr}`, COL.WHITE, COL.BLACK, 1);
+    drawText(11, 0, `HI:${hiStr}`, COL.YELLOW, COL.BLACK, 1);
+    drawText(21, 0, "LIVES:", COL.CYAN, COL.BLACK, 1);
+    for (let i = 0; i < 3; i++) {
+      const alive = i < lives;
+      drawChar(27 + i, 0, alive ? "*" : "~", alive ? COL.RED : COL.BLUE, COL.BLACK, alive ? 1 : 0);
+    }
+
+    drawText(0, 1, "GAS:[", COL.WHITE, COL.BLACK, 1);
+    const barCells = 8;
+    const totalBarPx = barCells * 8;
+    const filledPx = Math.floor((unicorn.charge / unicorn.maxCharge) * totalBarPx);
+
+    let barInk = COL.CYAN;
+    let tierTxt = "WAIT  ";
+    if (unicorn.charge >= 90) {
+      barInk = COL.MAGENTA;
+      tierTxt = "3:MAX!";
+    } else if (unicorn.charge >= 60) {
+      barInk = COL.YELLOW;
+      tierTxt = "2:PUFF";
+    } else if (unicorn.charge >= 30) {
+      barInk = COL.GREEN;
+      tierTxt = "1:TOOT";
+    }
+
+    for (let c = 0; c < barCells; c++) {
+      const cx = 5 + c;
+      setAttrCell(cx, 1, barInk, COL.BLACK, 1, unicorn.charge >= 90 ? 1 : 0);
+      for (let px = 0; px < 8; px++) {
+        const globalPx = c * 8 + px;
+        const on = globalPx < filledPx;
+        for (let py = 10; py <= 13; py++) {
+          plotPixel(cx * 8 + px, py, on ? 1 : 0);
+        }
+      }
+    }
+
+    drawText(13, 1, "]", COL.WHITE, COL.BLACK, 1);
+    drawText(15, 1, tierTxt, barInk, COL.BLACK, 1);
+
+    const diffNames = ["EASY  ", "MOD.  ", "HARD  ", "RUMPUS"];
+    const diffCols = [COL.GREEN, COL.YELLOW, COL.RED, COL.MAGENTA];
+    drawText(22, 1, "LV:", COL.WHITE, COL.BLACK, 1);
+    drawText(25, 1, diffNames[difficultyTier], diffCols[difficultyTier], COL.BLACK, 1, difficultyTier === 3 ? 1 : 0);
+
+    for (let x = 0; x < SCREEN_W; x++) {
+      plotPixelWithAttr(x, 16, COL.CYAN, 1, 0);
+    }
+  }
+
+  function renderTitleScreen() {
+    borderColor = COL.BLUE;
+    clearScreen(makeAttr(COL.WHITE, COL.BLACK, 1, 0));
+
+    for (const s of stars) {
+      if ((globalFrame * s.speed + s.phase) % 80 < 55) {
+        plotPixelWithAttr(s.x, s.y, s.ink, 1, 0);
+      }
+    }
+
+    for (const tm of titleMeteors) {
+      const spr = tm.type === "med" ? METEOR_MED : METEOR_SMALL;
+      drawSprite(spr, tm.x, tm.y, tm.type === "med" ? COL.RED : COL.YELLOW, 1);
+    }
+
+    drawBigText(8, 12, "RAINBOW", true);
+    drawBigText(24, 30, "RUMPUS", true);
+
+    drawCenteredText(7, "SAVE THE KINGDOM.", COL.CYAN, COL.BLACK, 1);
+    drawCenteredText(8, "BLAST THE METEORS.", COL.CYAN, COL.BLACK, 1);
+    drawCenteredText(9, "TRUST YOUR BOTTOM!", COL.YELLOW, COL.BLACK, 1);
+
+    const bands = [COL.RED, COL.YELLOW, COL.GREEN, COL.CYAN, COL.MAGENTA];
+    for (let b = 0; b < bands.length; b++) {
+      const col = bands[b];
+      for (let i = 0; i < 66; i++) {
+        const rx = 56 + i;
+        const ry = 114 + b * 3 - Math.floor(Math.sin((i + globalFrame * 0.6) * 0.08) * 3);
+        plotPixelWithAttr(rx, ry, col, 1, 0);
+        plotPixelWithAttr(rx, ry + 1, col, 1, 0);
+        plotPixelWithAttr(rx, ry + 2, col, 1, 0);
+      }
+    }
+
+    drawSprite(TITLE_UNICORN, 122, 98, COL.WHITE, 1, false, COL.MAGENTA);
+
+    for (let x = 0; x < SCREEN_W; x++) {
+      plotPixelWithAttr(x, 126, COL.GREEN, 1, 0);
+      if (x % 2 === 0) plotPixelWithAttr(x, 127, COL.GREEN, 0, 0);
+    }
+
+    drawCenteredText(17, `HIGH SCORE: ${String(highScore).padStart(5, "0")}`, COL.YELLOW, COL.BLACK, 1);
+    drawCenteredText(19, "PRESS ENTER TO START", COL.GREEN, COL.BLACK, 1, 1);
+    drawCenteredText(21, "ARROWS/AD:MOVE  SPACE:FART", COL.WHITE, COL.BLACK, 1);
+    drawCenteredText(22, "P:PAUSE  M:MUTE  ESC:TITLE", COL.CYAN, COL.BLACK, 0);
+  }
+
+  function renderPlayingScreen() {
+    borderColor = borderFlashTimer > 0 ? borderFlashColor : COL.BLACK;
+    clearScreen(makeAttr(COL.WHITE, COL.BLACK, 0, 0));
+
+    drawSkyAndKingdomBackground();
+
+    for (const p of puffs) {
+      plotPixelWithAttr(p.x, p.y, p.ink, p.life > 6 ? 1 : 0, 0);
+      if (p.life > 10) plotPixelWithAttr(p.x + 1, p.y, p.ink, 1, 0);
+    }
+
+    for (const pr of projectiles) {
+      drawRainbowProjectile(pr);
+    }
+
+    for (const m of meteorites) {
+      drawMeteorite(m);
+    }
+
+    drawGameplayUnicorn();
+
+    for (const pt of particles) {
+      if (pt.y >= 17 && pt.y < SCREEN_H) {
+        plotPixelWithAttr(pt.x, pt.y, pt.ink, 1, 0);
+        if (pt.life > 8) plotPixelWithAttr(pt.x + 1, pt.y, pt.ink, 1, 0);
+      }
+    }
+
+    drawHUD();
+
+    if (tierBannerTimer > 0 && (tierBannerTimer % 8 < 6)) {
+      drawCenteredText(4, tierBannerText, COL.YELLOW, COL.BLUE, 1);
+    }
+  }
+
+  function renderGameOverScreen() {
+    borderColor = borderFlashTimer > 0 ? borderFlashColor : COL.RED;
+    if (borderFlashTimer > 0) borderFlashTimer--;
+
+    clearScreen(makeAttr(COL.WHITE, COL.BLACK, 1, 0));
+
+    drawBigText(56, 16, "GAME OVER", false, COL.RED);
+
+    drawCenteredText(6, `FINAL SCORE: ${String(score).padStart(5, "0")}`, COL.WHITE, COL.BLACK, 1);
+    drawCenteredText(8, `HIGH SCORE:  ${String(highScore).padStart(5, "0")}`, COL.YELLOW, COL.BLACK, 1);
+
+    if (isNewRecord) {
+      drawCenteredText(10, "NEW RECORD!", COL.CYAN, COL.BLACK, 1, 1);
+    }
+
+    const bob = (globalFrame % 32 < 16) ? 0 : 1;
+    drawSprite(GAMEOVER_UNICORN, 110, 108 + bob, COL.WHITE, 1, false, COL.MAGENTA);
+    plotPixelWithAttr(137, 115 + bob, COL.RED, 1, null);
+    plotPixelWithAttr(138, 115 + bob, COL.RED, 1, null);
+    if (globalFrame % 24 < 12) {
+      plotPixelWithAttr(144, 111 + (globalFrame % 6), COL.CYAN, 1, 0);
+    }
+
+    for (const p of puffs) {
+      plotPixelWithAttr(p.x, p.y, COL.WHITE, 1, 0);
+    }
+
+    for (let x = 72; x < 184; x++) {
+      plotPixelWithAttr(x, 132, COL.GREEN, 1, 0);
+    }
+
+    drawCenteredText(18, "POOR UNICORN IS POOPED!", COL.MAGENTA, COL.BLACK, 1);
+    drawCenteredText(20, "PRESS ENTER TO TRY AGAIN", COL.GREEN, COL.BLACK, 1, 1);
+    drawCenteredText(22, "ESC: TITLE SCREEN", COL.CYAN, COL.BLACK, 0);
+  }
+
+  // =========================================================================
+  // 10. INPUT LISTENERS & FIXED-TIMESTEP 50HZ MAIN LOOP
+  // =========================================================================
+  const muteBtn = document.getElementById("muteBtn");
+  function syncMuteUI() {
+    muteBtn.textContent = SoundEngine.isMuted() ? "SOUND: OFF" : "SOUND: ON";
+  }
+
+  muteBtn.addEventListener("click", () => {
+    SoundEngine.ensureCtx();
+    SoundEngine.toggleMute();
+    syncMuteUI();
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (["Space", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter"].includes(e.code)) {
+      e.preventDefault();
+    }
+    keys[e.code] = true;
+
+    // P toggles pause during gameplay (no on-screen text, freezes everything)
+    if (e.code === "KeyP" && !e.repeat && gameState === STATES.PLAYING) {
+      isPaused = !isPaused;
+      SoundEngine.setPaused(isPaused);
+      return;
+    }
+
+    if (isPaused) return;
+
+    SoundEngine.ensureCtx();
+
+    if (e.code === "KeyM" && !e.repeat) {
+      SoundEngine.toggleMute();
+      syncMuteUI();
+      return;
+    }
+
+    if (e.code === "Enter" && !e.repeat) {
+      if (gameState === STATES.TITLE || gameState === STATES.GAMEOVER) {
+        startNewGame();
+      }
+    } else if (e.code === "Escape" && !e.repeat) {
+      if (gameState === STATES.GAMEOVER) {
+        gameState = STATES.TITLE;
+        SoundEngine.resetTitleTune();
+      }
+    } else if (e.code === "Space" && !e.repeat) {
+      if (gameState === STATES.PLAYING) {
+        tryFire();
+      }
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    keys[e.code] = false;
+  });
+
+  // Optional mobile touch bindings
+  function bindTouch(id, code, onDown) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("touchstart", (e) => {
+      e.preventDefault();
+      if (!isPaused) SoundEngine.ensureCtx();
+      keys[code] = true;
+      if (onDown) onDown();
+    }, { passive: false });
+    el.addEventListener("touchend", (e) => {
+      e.preventDefault();
+      keys[code] = false;
+    }, { passive: false });
+  }
+  bindTouch("touchLeft", "ArrowLeft");
+  bindTouch("touchRight", "ArrowRight");
+  bindTouch("touchFire", "Space", () => tryFire());
+  bindTouch("touchStart", "Enter", () => {
+    if (gameState !== STATES.PLAYING) startNewGame();
+  });
+
+  // Fixed 50Hz PAL ZX Spectrum timing loop
+  const STEP_MS = 1000 / 50;
+  let lastTime = performance.now();
+  let accumulator = 0;
+
+  function mainLoop(now) {
+    const delta = Math.min(100, now - lastTime);
+    lastTime = now;
+    accumulator += delta;
+
+    while (accumulator >= STEP_MS) {
+      if (!(gameState === STATES.PLAYING && isPaused)) {
+        globalFrame++;
+        if (gameState === STATES.TITLE) updateTitle();
+        else if (gameState === STATES.PLAYING) updatePlaying();
+        else if (gameState === STATES.GAMEOVER) updateGameOver();
+      }
+      accumulator -= STEP_MS;
+    }
+
+    if (gameState === STATES.TITLE) renderTitleScreen();
+    else if (gameState === STATES.PLAYING) renderPlayingScreen();
+    else if (gameState === STATES.GAMEOVER) renderGameOverScreen();
+
+    flushScreen();
+    requestAnimationFrame(mainLoop);
+  }
+
+  requestAnimationFrame(mainLoop);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1028 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pelican's Greyscale Voxel Island</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #dcdcdc;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color: #222;
+      user-select: none;
+    }
+    #canvas-container {
+      width: 100%;
+      height: 100%;
+    }
+    .hud {
+      position: fixed;
+      top: 18px;
+      left: 18px;
+      background: rgba(248, 248, 248, 0.86);
+      backdrop-filter: blur(6px);
+      border: 2px solid #2a2a2a;
+      box-shadow: 4px 4px 0 #2a2a2a;
+      padding: 14px 16px;
+      max-width: 280px;
+      z-index: 10;
+    }
+    .hud h1 {
+      font-size: 14px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+    .hud p {
+      font-size: 11px;
+      line-height: 1.45;
+      color: #4a4a4a;
+      margin-bottom: 12px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    button {
+      appearance: none;
+      background: #ffffff;
+      color: #1f1f1f;
+      border: 2px solid #2a2a2a;
+      box-shadow: 2px 2px 0 #2a2a2a;
+      padding: 6px 10px;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.08s ease, box-shadow 0.08s ease, background 0.15s ease;
+    }
+    button:hover {
+      background: #efefef;
+    }
+    button:active, button.active {
+      background: #2a2a2a;
+      color: #ffffff;
+      transform: translate(1px, 1px);
+      box-shadow: 1px 1px 0 #2a2a2a;
+    }
+    .hint {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(255, 255, 255, 0.82);
+      border: 2px solid #2a2a2a;
+      padding: 6px 12px;
+      font-size: 11px;
+      color: #333;
+      pointer-events: none;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+<!--
+  <div class="hud">
+    <h1>Pelican Isle</h1>
+    <p>A quiet greyscale voxel island where a pelican pedals past waving neighbours, spinning windmills &amp; hopping bunnies.</p>
+    <div class="controls">
+      <button id="btn-bell">Ring Bell [Space]</button>
+      <button id="btn-follow">Follow Pelican</button>
+      <button id="btn-pause">Pause</button>
+    </div>
+  </div>
+
+  <div class="hint">Drag to orbit &bull; Scroll to zoom &bull; Right-drag to pan</div>
+-->
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // -------------------------------------------------------------------------
+    // Scene, Camera & Renderer
+    // -------------------------------------------------------------------------
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xdadada);
+    scene.fog = new THREE.Fog(0xdadada, 45, 110);
+
+    const camera = new THREE.PerspectiveCamera(
+      42,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      220
+    );
+    camera.position.set(28, 22, 30);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI / 2 - 0.06;
+    controls.minDistance = 8;
+    controls.maxDistance = 68;
+    controls.target.set(0, 2.5, 0);
+
+    // -------------------------------------------------------------------------
+    // Greyscale Lighting
+    // -------------------------------------------------------------------------
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x777777, 1.05);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.35);
+    dirLight.position.set(26, 38, 20);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(2048, 2048);
+    dirLight.shadow.camera.near = 5;
+    dirLight.shadow.camera.far = 110;
+    const d = 30;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    dirLight.shadow.bias = -0.0005;
+    dirLight.shadow.normalBias = 0.02;
+    scene.add(dirLight);
+
+    // Subtle rim light for cute crisp voxel edges
+    const rimLight = new THREE.DirectionalLight(0xffffff, 0.35);
+    rimLight.position.set(-25, 16, -24);
+    scene.add(rimLight);
+
+    // -------------------------------------------------------------------------
+    // Shared Voxel Geometry & Greyscale Material Cache
+    // -------------------------------------------------------------------------
+    const unitBox = new THREE.BoxGeometry(1, 1, 1);
+    const materialCache = new Map();
+
+    function getMat(hex, opts = {}) {
+      const key = `${hex}_${opts.roughness ?? 0.85}_${opts.emissive ?? 0}`;
+      if (!materialCache.has(key)) {
+        materialCache.set(
+          key,
+          new THREE.MeshStandardMaterial({
+            color: hex,
+            roughness: opts.roughness ?? 0.85,
+            metalness: opts.metalness ?? 0.05,
+            emissive: opts.emissive ?? 0x000000,
+          })
+        );
+      }
+      return materialCache.get(key);
+    }
+
+    function addBox(parent, w, h, d, hex, x = 0, y = 0, z = 0, castShadow = true) {
+      const mesh = new THREE.Mesh(unitBox, getMat(hex));
+      mesh.scale.set(w, h, d);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = true;
+      parent.add(mesh);
+      return mesh;
+    }
+
+    // Deterministic pseudo-random helper for scenic consistency
+    function hash2D(x, z) {
+      const n = Math.sin(x * 127.1 + z * 311.7) * 43758.5453123;
+      return n - Math.floor(n);
+    }
+
+    // -------------------------------------------------------------------------
+    // Cycling Path Definition (Closed Loop around the Island)
+    // -------------------------------------------------------------------------
+    const pathPoints = [
+      new THREE.Vector3(0, 2.5, 11.5),
+      new THREE.Vector3(8.5, 2.5, 9.5),
+      new THREE.Vector3(12.2, 2.5, 2.0),
+      new THREE.Vector3(10.5, 2.5, -7.0),
+      new THREE.Vector3(3.5, 2.5, -11.5),
+      new THREE.Vector3(-5.5, 2.5, -10.5),
+      new THREE.Vector3(-11.5, 2.5, -3.5),
+      new THREE.Vector3(-11.0, 2.5, 5.5),
+      new THREE.Vector3(-6.0, 2.5, 10.5),
+    ];
+    const bikeCurve = new THREE.CatmullRomCurve3(pathPoints, true, 'catmullrom', 0.5);
+    const sampledPath = bikeCurve.getSpacedPoints(220);
+
+    function distToPath(x, z) {
+      let minD = Infinity;
+      for (let i = 0; i < sampledPath.length; i++) {
+        const dx = x - sampledPath[i].x;
+        const dz = z - sampledPath[i].z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < minD) minD = d2;
+      }
+      return Math.sqrt(minD);
+    }
+
+    // -------------------------------------------------------------------------
+    // Voxel Island Terrain & Animated Voxel Sea (InstancedMesh)
+    // -------------------------------------------------------------------------
+    const terrainBlocks = [];
+    const waterGrid = [];
+    const heightMap = new Map();
+    const GRID_RADIUS = 24;
+
+    function keyXZ(x, z) { return `${x},${z}`; }
+
+    for (let x = -GRID_RADIUS; x <= GRID_RADIUS; x++) {
+      for (let z = -GRID_RADIUS; z <= GRID_RADIUS; z++) {
+        const angle = Math.atan2(z, x);
+        const organicR =
+          17.5 +
+          Math.sin(angle * 3.0 + 0.5) * 1.4 +
+          Math.cos(angle * 2.0 - 0.8) * 1.2 +
+          Math.sin(angle * 5.0) * 0.6;
+        const dist = Math.hypot(x, z);
+
+        if (dist > organicR) {
+          // Sea voxel around island
+          if (dist < GRID_RADIUS) {
+            waterGrid.push({
+              x,
+              z,
+              phase: x * 0.35 + z * 0.25,
+              shade: hash2D(x, z) > 0.7 ? 0x9c9c9c : 0x8f8f8f,
+            });
+          }
+          continue;
+        }
+
+        const pathD = distToPath(x, z);
+        let topY = 2;
+
+        if (dist > organicR - 2.1) {
+          // Sandy/pebble shore
+          topY = 1;
+        } else if (pathD < 1.35) {
+          // Flat cobblestone path for the pelican
+          topY = 2;
+        } else {
+          // Rolling hills inside & outside the path
+          const hillA = Math.max(0, 1 - Math.hypot(x + 3.5, z + 2.5) / 6.2) * 3.2;
+          const hillB = Math.max(0, 1 - Math.hypot(x - 4.5, z + 1.5) / 5.5) * 2.5;
+          const hillC = Math.max(0, 1 - Math.hypot(x - 14.2, z + 2.0) / 3.8) * 1.6;
+          let rawH = 2 + Math.floor(hillA + hillB + hillC + hash2D(x, z) * 0.45);
+          // Smoothly step down near path so path stays unobstructed
+          if (pathD < 2.6) rawH = Math.min(rawH, 3);
+          topY = rawH;
+        }
+
+        heightMap.set(keyXZ(x, z), topY);
+
+        for (let y = 0; y <= topY; y++) {
+          let col;
+          if (y === topY) {
+            if (topY === 1) {
+              // Shore pebbles
+              col = hash2D(x, z) > 0.5 ? 0xe0e0e0 : 0xd2d2d2;
+            } else if (pathD < 1.35) {
+              // Cobblestone bike trail
+              const n = hash2D(x * 3, z * 3);
+              col = n > 0.65 ? 0x777777 : n > 0.3 ? 0x6b6b6b : 0x848484;
+            } else {
+              // Grass checkerboard / subtle dither in light greyscale
+              const checker = (x + z) & 1;
+              const n = hash2D(x, z);
+              if (topY >= 4) {
+                col = checker ? 0xf0f0f0 : 0xe4e4e4;
+              } else {
+                col = checker ? (n > 0.5 ? 0xdadada : 0xd3d3d3) : (n > 0.5 ? 0xcacaca : 0xc3c3c3);
+              }
+            }
+          } else {
+            // Dirt / rock side strata
+            col = y === 0 ? 0x4b4b4b : 0x626262;
+          }
+          terrainBlocks.push({ x, y, z, col });
+        }
+      }
+    }
+
+    const terrainInst = new THREE.InstancedMesh(
+      unitBox,
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0.02 }),
+      terrainBlocks.length
+    );
+    terrainInst.castShadow = true;
+    terrainInst.receiveShadow = true;
+
+    const dummy = new THREE.Object3D();
+    const tmpColor = new THREE.Color();
+    terrainBlocks.forEach((b, i) => {
+      dummy.position.set(b.x, b.y, b.z);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      terrainInst.setMatrixAt(i, dummy.matrix);
+      terrainInst.setColorAt(i, tmpColor.setHex(b.col));
+    });
+    terrainInst.instanceMatrix.needsUpdate = true;
+    terrainInst.instanceColor.needsUpdate = true;
+    scene.add(terrainInst);
+
+    // Animated Voxel Water
+    const waterInst = new THREE.InstancedMesh(
+      unitBox,
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.35,
+        metalness: 0.15,
+      }),
+      waterGrid.length
+    );
+    waterInst.receiveShadow = true;
+    waterGrid.forEach((w, i) => {
+      waterInst.setColorAt(i, tmpColor.setHex(w.shade));
+    });
+    waterInst.instanceColor.needsUpdate = true;
+    scene.add(waterInst);
+
+    function getSurfaceY(x, z) {
+      const rx = Math.round(x);
+      const rz = Math.round(z);
+      const h = heightMap.get(keyXZ(rx, rz));
+      return h !== undefined ? h + 0.5 : 1.5;
+    }
+
+    // -------------------------------------------------------------------------
+    // Cute Voxel Props: Trees, Houses, Windmills, Dock & Boat, Flowers
+    // -------------------------------------------------------------------------
+    function createVoxelTree(x, z, type = 'round') {
+      const y = getSurfaceY(x, z);
+      const g = new THREE.Group();
+      g.position.set(x, y, z);
+
+      if (type === 'round') {
+        addBox(g, 0.45, 1.4, 0.45, 0x454545, 0, 0.7, 0);
+        addBox(g, 1.6, 1.3, 1.6, 0xf2f2f2, 0, 1.9, 0);
+        addBox(g, 1.2, 0.5, 1.2, 0xffffff, 0, 2.75, 0);
+        addBox(g, 1.85, 0.7, 1.1, 0xe5e5e5, 0, 1.8, 0);
+      } else {
+        addBox(g, 0.4, 1.0, 0.4, 0x3e3e3e, 0, 0.5, 0);
+        addBox(g, 1.6, 0.75, 1.6, 0xd4d4d4, 0, 1.2, 0);
+        addBox(g, 1.2, 0.75, 1.2, 0xe5e5e5, 0, 1.9, 0);
+        addBox(g, 0.75, 0.7, 0.75, 0xf7f7f7, 0, 2.55, 0);
+        addBox(g, 0.35, 0.4, 0.35, 0xffffff, 0, 3.05, 0);
+      }
+      scene.add(g);
+    }
+
+    const treeSpots = [
+      [-15, 2, 'pine'], [-14.5, 6.5, 'round'], [-12, 11, 'pine'],
+      [14.5, 5, 'round'], [14, -4, 'pine'], [8, -13, 'round'],
+      [-1, -14, 'pine'], [-9, -12, 'round'], [2, 14, 'round'],
+      [0.5, -1, 'pine'], [-6.5, 1.5, 'round'], [5.5, 4.5, 'pine'],
+      [-2, 5.5, 'round'], [7, -3.5, 'round'],
+    ];
+    treeSpots.forEach(([x, z, t]) => createVoxelTree(x, z, t));
+
+    // Tiny Voxel Flowers & Mushrooms scattered on grass
+    for (let i = 0; i < 42; i++) {
+      const a = i * 2.39996;
+      const r = 2.5 + (i % 13) * 1.1;
+      const fx = Math.cos(a) * r;
+      const fz = Math.sin(a) * r;
+      if (distToPath(fx, fz) < 1.8) continue;
+      const fy = getSurfaceY(fx, fz);
+      if (fy < 2.2) continue;
+      const fg = new THREE.Group();
+      fg.position.set(fx, fy, fz);
+      if (i % 3 === 0) {
+        // Cute mushroom
+        addBox(fg, 0.14, 0.18, 0.14, 0xeeeeee, 0, 0.09, 0, false);
+        addBox(fg, 0.34, 0.16, 0.34, 0x555555, 0, 0.24, 0, false);
+        addBox(fg, 0.08, 0.04, 0.08, 0xffffff, 0.08, 0.33, 0.06, false);
+      } else {
+        // Little flower
+        addBox(fg, 0.08, 0.22, 0.08, 0x666666, 0, 0.11, 0, false);
+        addBox(fg, 0.24, 0.08, 0.24, 0xffffff, 0, 0.24, 0, false);
+        addBox(fg, 0.1, 0.1, 0.1, 0x333333, 0, 0.26, 0, false);
+      }
+      scene.add(fg);
+    }
+
+    // Cottages with puffing chimney smoke
+    const smokePuffs = [];
+    function createCottage(x, z, rotY = 0) {
+      const y = getSurfaceY(x, z);
+      const g = new THREE.Group();
+      g.position.set(x, y, z);
+      g.rotation.y = rotY;
+
+      // Walls
+      addBox(g, 2.4, 1.7, 2.2, 0xf2f2f2, 0, 0.85, 0);
+      // Base trim
+      addBox(g, 2.5, 0.22, 2.3, 0x666666, 0, 0.11, 0);
+      // Pitched voxel roof
+      addBox(g, 2.8, 0.45, 2.6, 0x424242, 0, 1.85, 0);
+      addBox(g, 2.2, 0.45, 2.0, 0x333333, 0, 2.3, 0);
+      addBox(g, 1.4, 0.4, 1.4, 0x262626, 0, 2.7, 0);
+      // Door & windows
+      addBox(g, 0.55, 1.0, 0.12, 0x383838, 0, 0.55, 1.12);
+      addBox(g, 0.45, 0.45, 0.12, 0xffffff, -0.7, 1.0, 1.12);
+      addBox(g, 0.45, 0.45, 0.12, 0xffffff, 0.7, 1.0, 1.12);
+      // Chimney
+      addBox(g, 0.45, 1.1, 0.45, 0x555555, 0.7, 2.65, -0.5);
+
+      scene.add(g);
+
+      // Register 3 floating smoke cubes
+      const worldChimney = new THREE.Vector3(0.7, 3.3, -0.5)
+        .applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY)
+        .add(new THREE.Vector3(x, y, z));
+
+      for (let i = 0; i < 4; i++) {
+        const puff = addBox(scene, 0.28, 0.28, 0.28, 0xf5f5f5, worldChimney.x, worldChimney.y, worldChimney.z, false);
+        smokePuffs.push({
+          mesh: puff,
+          origin: worldChimney.clone(),
+          phase: i * 0.25,
+        });
+      }
+    }
+
+    createCottage(-5.2, -3.5, 0.5);
+    createCottage(3.5, 1.2, -0.6);
+
+    // Spinning Windmills
+    const windmillRotors = [];
+    function createWindmill(x, z, rotY = 0) {
+      const y = getSurfaceY(x, z);
+      const g = new THREE.Group();
+      g.position.set(x, y, z);
+      g.rotation.y = rotY;
+
+      // Stone base + tapered tower
+      addBox(g, 2.2, 1.2, 2.2, 0x777777, 0, 0.6, 0);
+      addBox(g, 1.85, 2.0, 1.85, 0xeeeeee, 0, 2.2, 0);
+      addBox(g, 1.55, 1.8, 1.55, 0xfafafa, 0, 4.1, 0);
+      // Roof cap
+      addBox(g, 1.85, 0.5, 1.85, 0x353535, 0, 5.2, 0);
+      addBox(g, 1.3, 0.5, 1.3, 0x262626, 0, 5.7, 0);
+      addBox(g, 0.6, 0.4, 0.6, 0x1e1e1e, 0, 6.1, 0);
+      // Door & little window
+      addBox(g, 0.55, 0.95, 0.14, 0x303030, 0, 0.5, 1.1);
+      addBox(g, 0.4, 0.4, 0.14, 0x222222, 0, 2.8, 0.94);
+
+      // Rotor Hub & 4 Voxel Sails
+      const rotor = new THREE.Group();
+      rotor.position.set(0, 4.3, 0.95);
+      addBox(rotor, 0.42, 0.42, 0.45, 0x2b2b2b, 0, 0, 0);
+
+      for (let i = 0; i < 4; i++) {
+        const blade = new THREE.Group();
+        blade.rotation.z = (i * Math.PI) / 2;
+        // Spine
+        addBox(blade, 0.14, 2.35, 0.12, 0x333333, 0, 1.25, 0.1);
+        // Sail slats
+        addBox(blade, 0.62, 1.65, 0.06, 0xffffff, 0.34, 1.45, 0.08);
+        addBox(blade, 0.06, 1.65, 0.1, 0x555555, 0.64, 1.45, 0.08);
+        addBox(blade, 0.62, 0.07, 0.1, 0x555555, 0.34, 0.9, 0.09);
+        addBox(blade, 0.62, 0.07, 0.1, 0x555555, 0.34, 1.5, 0.09);
+        addBox(blade, 0.62, 0.07, 0.1, 0x555555, 0.34, 2.1, 0.09);
+        rotor.add(blade);
+      }
+
+      g.add(rotor);
+      scene.add(g);
+      windmillRotors.push({ rotor, speed: 0.9 + windmillRotors.length * 0.25 });
+    }
+
+    createWindmill(-2.5, -2.5, 0.3);
+    createWindmill(5.5, -2.0, -0.45);
+
+    // Cute Wooden Dock & Bobbing Rowboat
+    const dockGroup = new THREE.Group();
+    dockGroup.position.set(0, 1.35, 17.5);
+    addBox(dockGroup, 1.8, 0.18, 4.2, 0x6a6a6a, 0, 0, 1.5);
+    for (let z = 0.2; z <= 3.2; z += 1.4) {
+      addBox(dockGroup, 0.22, 1.4, 0.22, 0x3e3e3e, -0.75, -0.4, z);
+      addBox(dockGroup, 0.22, 1.4, 0.22, 0x3e3e3e, 0.75, -0.4, z);
+    }
+    scene.add(dockGroup);
+
+    const boat = new THREE.Group();
+    boat.position.set(2.2, 0.62, 20.3);
+    boat.rotation.y = 0.35;
+    addBox(boat, 1.0, 0.32, 1.8, 0x505050, 0, 0, 0);
+    addBox(boat, 0.78, 0.2, 1.5, 0xcccccc, 0, 0.16, 0);
+    addBox(boat, 0.92, 0.16, 0.25, 0x3a3a3a, 0, 0.24, 0);
+    scene.add(boat);
+
+    // -------------------------------------------------------------------------
+    // The Hero: Pelican Riding a Bicycle!
+    // -------------------------------------------------------------------------
+    const bikeGroup = new THREE.Group();
+    scene.add(bikeGroup);
+
+    function createWheel() {
+      const wheel = new THREE.Group();
+      const r = 0.42;
+      // Tire blocks in ring
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        addBox(wheel, 0.1, 0.16, 0.16, 0x1e1e1e, 0, Math.sin(a) * r, Math.cos(a) * r);
+      }
+      // Spokes
+      addBox(wheel, 0.05, r * 1.8, 0.06, 0x999999, 0, 0, 0);
+      addBox(wheel, 0.05, 0.06, r * 1.8, 0x999999, 0, 0, 0);
+      addBox(wheel, 0.14, 0.16, 0.16, 0x444444, 0, 0, 0);
+      return wheel;
+    }
+
+    const frontWheel = createWheel();
+    frontWheel.position.set(0, 0.46, 0.65);
+    bikeGroup.add(frontWheel);
+
+    const backWheel = createWheel();
+    backWheel.position.set(0, 0.46, -0.62);
+    bikeGroup.add(backWheel);
+
+    // Bicycle Frame (facing +Z)
+    addBox(bikeGroup, 0.09, 0.09, 0.72, 0x2c2c2c, 0, 0.48, -0.28); // chainstay
+    addBox(bikeGroup, 0.09, 0.56, 0.09, 0x2c2c2c, 0, 0.72, -0.18); // seat tube
+    addBox(bikeGroup, 0.09, 0.09, 0.65, 0x2c2c2c, 0, 0.9, 0.14);   // top tube
+    const downTube = addBox(bikeGroup, 0.09, 0.65, 0.09, 0x2c2c2c, 0, 0.68, 0.16);
+    downTube.rotation.x = 0.75;
+    const fork = addBox(bikeGroup, 0.12, 0.68, 0.09, 0x2c2c2c, 0, 0.76, 0.55);
+    fork.rotation.x = -0.25;
+    // Saddle
+    addBox(bikeGroup, 0.24, 0.1, 0.34, 0x1a1a1a, 0, 1.02, -0.22);
+    // Handlebars + cute bell
+    addBox(bikeGroup, 0.66, 0.08, 0.08, 0x222222, 0, 1.12, 0.46);
+    addBox(bikeGroup, 0.12, 0.08, 0.16, 0x111111, -0.32, 1.12, 0.44);
+    addBox(bikeGroup, 0.12, 0.08, 0.16, 0x111111, 0.32, 1.12, 0.44);
+    addBox(bikeGroup, 0.1, 0.09, 0.1, 0xdddddd, 0.2, 1.18, 0.46); // shiny bell!
+
+    // Front wicker basket + tiny greyscale flower & bread!
+    addBox(bikeGroup, 0.38, 0.26, 0.28, 0x7a7a7a, 0, 0.94, 0.67);
+    addBox(bikeGroup, 0.12, 0.18, 0.12, 0xffffff, -0.07, 1.12, 0.68);
+    addBox(bikeGroup, 0.1, 0.22, 0.1, 0xc7c7c7, 0.08, 1.1, 0.66);
+
+    // Pedal Crankset
+    const crankGroup = new THREE.Group();
+    crankGroup.position.set(0, 0.48, 0.02);
+    addBox(crankGroup, 0.24, 0.14, 0.14, 0x333333, 0, 0, 0);
+    addBox(crankGroup, 0.16, 0.06, 0.14, 0x1a1a1a, 0.18, 0.16, 0.06);
+    addBox(crankGroup, 0.16, 0.06, 0.14, 0x1a1a1a, -0.18, -0.16, -0.06);
+    bikeGroup.add(crankGroup);
+
+    // The Pelican!
+    const pelicanGroup = new THREE.Group();
+    pelicanGroup.position.set(0, 1.05, -0.15);
+    bikeGroup.add(pelicanGroup);
+
+    // Plump white body
+    addBox(pelicanGroup, 0.56, 0.52, 0.68, 0xffffff, 0, 0.28, 0);
+    addBox(pelicanGroup, 0.46, 0.38, 0.26, 0xededed, 0, 0.22, -0.35); // tail feathers
+    // Cute grey wings reaching toward handlebars
+    const leftWing = addBox(pelicanGroup, 0.12, 0.3, 0.55, 0xd4d4d4, 0.31, 0.32, 0.18);
+    leftWing.rotation.x = 0.35;
+    const rightWing = addBox(pelicanGroup, 0.12, 0.3, 0.55, 0xd4d4d4, -0.31, 0.32, 0.18);
+    rightWing.rotation.x = 0.35;
+
+    // Neck & Head
+    const pelicanHead = new THREE.Group();
+    pelicanHead.position.set(0, 0.55, 0.18);
+    addBox(pelicanHead, 0.26, 0.34, 0.26, 0xffffff, 0, 0.14, 0); // neck
+    addBox(pelicanHead, 0.36, 0.32, 0.38, 0xffffff, 0, 0.42, 0.05); // head
+    // Eyes
+    addBox(pelicanHead, 0.06, 0.08, 0.08, 0x111111, 0.18, 0.46, 0.14, false);
+    addBox(pelicanHead, 0.06, 0.08, 0.08, 0x111111, -0.18, 0.46, 0.14, false);
+    // Iconic Pelican Beak + Pouch!
+    addBox(pelicanHead, 0.22, 0.1, 0.62, 0x999999, 0, 0.38, 0.52);
+    addBox(pelicanHead, 0.24, 0.18, 0.54, 0xcccccc, 0, 0.25, 0.48); // pouch
+    // Cute little charcoal beret / cap!
+    addBox(pelicanHead, 0.38, 0.1, 0.38, 0x2b2b2b, 0, 0.61, 0.02);
+    addBox(pelicanHead, 0.14, 0.08, 0.14, 0x1f1f1f, 0, 0.68, -0.02);
+
+    pelicanGroup.add(pelicanHead);
+
+    // Animated scarf tail fluttering in the wind
+    addBox(pelicanGroup, 0.34, 0.1, 0.34, 0x444444, 0, 0.56, 0.14);
+    const scarfTail = new THREE.Group();
+    scarfTail.position.set(0, 0.54, -0.02);
+    addBox(scarfTail, 0.14, 0.08, 0.48, 0x444444, 0, 0, -0.22);
+    pelicanGroup.add(scarfTail);
+
+    // Pelican pedaling feet
+    const leftFoot = addBox(pelicanGroup, 0.14, 0.22, 0.18, 0x777777, 0.18, -0.25, 0.18);
+    const rightFoot = addBox(pelicanGroup, 0.14, 0.22, 0.18, 0x777777, -0.18, -0.42, 0.1);
+
+    // -------------------------------------------------------------------------
+    // Hopping Bunnies!
+    // -------------------------------------------------------------------------
+    const bunnies = [];
+    function createBunny(cx, cz, radius, speed, coatHex) {
+      const g = new THREE.Group();
+      // Body
+      addBox(g, 0.38, 0.32, 0.48, coatHex, 0, 0.18, 0);
+      // Cotton tail
+      addBox(g, 0.16, 0.16, 0.16, 0xffffff, 0, 0.2, -0.28);
+      // Head
+      addBox(g, 0.32, 0.28, 0.32, coatHex, 0, 0.42, 0.18);
+      // Eyes & twitching nose
+      addBox(g, 0.05, 0.06, 0.05, 0x111111, 0.15, 0.46, 0.28, false);
+      addBox(g, 0.05, 0.06, 0.05, 0x111111, -0.15, 0.46, 0.28, false);
+      addBox(g, 0.08, 0.06, 0.06, 0x555555, 0, 0.4, 0.35, false);
+
+      // Long Ears (pivoting)
+      const ears = new THREE.Group();
+      ears.position.set(0, 0.56, 0.14);
+      addBox(ears, 0.09, 0.32, 0.09, coatHex, 0.09, 0.14, 0);
+      addBox(ears, 0.09, 0.32, 0.09, coatHex, -0.09, 0.14, 0);
+      g.add(ears);
+
+      scene.add(g);
+      bunnies.push({
+        group: g,
+        ears,
+        cx,
+        cz,
+        radius,
+        speed,
+        phase: Math.random() * Math.PI * 2,
+        excited: 0,
+      });
+    }
+
+    createBunny(-8.2, 1.5, 1.5, 0.9, 0xffffff);
+    createBunny(1.2, 6.2, 1.7, -0.8, 0xe8e8e8);
+    createBunny(7.5, 2.0, 1.4, 1.05, 0xfafafa);
+    createBunny(-1.8, -7.2, 1.6, 0.75, 0xd8d8d8);
+    createBunny(4.8, -7.8, 1.4, -0.95, 0xffffff);
+    createBunny(-7.2, -7.2, 1.3, 0.85, 0xf0f0f0);
+    createBunny(-3.5, 8.2, 1.2, 1.0, 0xe3e3e3);
+
+    // -------------------------------------------------------------------------
+    // Waving Villagers!
+    // -------------------------------------------------------------------------
+    const villagers = [];
+    function createVillager(x, z, outfitHex, hatHex) {
+      const y = getSurfaceY(x, z);
+      const g = new THREE.Group();
+      g.position.set(x, y, z);
+
+      // Face nearest point on bike path
+      let nearest = sampledPath[0];
+      let best = Infinity;
+      for (const p of sampledPath) {
+        const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
+        if (d2 < best) { best = d2; nearest = p; }
+      }
+      const baseAngle = Math.atan2(nearest.x - x, nearest.z - z);
+      g.rotation.y = baseAngle;
+
+      // Legs
+      addBox(g, 0.18, 0.36, 0.18, 0x333333, 0.12, 0.18, 0);
+      addBox(g, 0.18, 0.36, 0.18, 0x333333, -0.12, 0.18, 0);
+      // Torso
+      addBox(g, 0.46, 0.5, 0.3, outfitHex, 0, 0.6, 0);
+      // Head
+      addBox(g, 0.48, 0.46, 0.46, 0xf4f4f4, 0, 1.1, 0);
+      // Cute eyes
+      addBox(g, 0.06, 0.08, 0.06, 0x181818, 0.11, 1.12, 0.23, false);
+      addBox(g, 0.06, 0.08, 0.06, 0x181818, -0.11, 1.12, 0.23, false);
+      // Hat / Hair
+      addBox(g, 0.54, 0.16, 0.54, hatHex, 0, 1.37, 0);
+      addBox(g, 0.38, 0.16, 0.38, hatHex, 0, 1.48, 0);
+
+      // Left arm (resting)
+      addBox(g, 0.15, 0.42, 0.15, outfitHex, -0.32, 0.62, 0);
+
+      // Right arm (pivoting at shoulder to wave!)
+      const wavePivot = new THREE.Group();
+      wavePivot.position.set(0.32, 0.8, 0);
+      addBox(wavePivot, 0.15, 0.44, 0.15, outfitHex, 0, -0.18, 0);
+      addBox(wavePivot, 0.14, 0.12, 0.14, 0xf4f4f4, 0, -0.42, 0);
+      g.add(wavePivot);
+
+      // Tiny floating voxel heart that pops up when pelican passes
+      const heart = new THREE.Group();
+      heart.position.set(0, 1.85, 0);
+      addBox(heart, 0.14, 0.14, 0.08, 0x222222, -0.07, 0.06, 0, false);
+      addBox(heart, 0.14, 0.14, 0.08, 0x222222, 0.07, 0.06, 0, false);
+      addBox(heart, 0.16, 0.14, 0.08, 0x222222, 0, -0.03, 0, false);
+      heart.visible = false;
+      g.add(heart);
+
+      scene.add(g);
+      villagers.push({
+        group: g,
+        baseY: y,
+        baseAngle,
+        wavePivot,
+        heart,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+
+    createVillager(-2.2, 9.2, 0x666666, 0x222222);
+    createVillager(7.0, 7.2, 0xb5b5b5, 0x3b3b3b);
+    createVillager(9.5, -1.5, 0x4f4f4f, 0xd8d8d8);
+    createVillager(1.8, -9.2, 0x8d8d8d, 0x1e1e1e);
+    createVillager(-9.2, -2.5, 0x3f3f3f, 0xe0e0e0);
+    createVillager(-7.5, 7.5, 0xc8c8c8, 0x2c2c2c);
+    createVillager(13.2, 6.2, 0x707070, 0x1a1a1a);
+
+    // -------------------------------------------------------------------------
+    // Drifting Puffy Voxel Clouds
+    // -------------------------------------------------------------------------
+    const clouds = [];
+    for (let i = 0; i < 8; i++) {
+      const cg = new THREE.Group();
+      const angle = (i / 8) * Math.PI * 2;
+      const dist = 10 + (i % 3) * 6;
+      cg.position.set(Math.cos(angle) * dist, 15 + (i % 3) * 2.2, Math.sin(angle) * dist);
+      addBox(cg, 3.2, 1.0, 1.8, 0xffffff, 0, 0, 0);
+      addBox(cg, 1.9, 0.9, 1.4, 0xffffff, -0.3, 0.7, 0.1);
+      addBox(cg, 1.6, 0.7, 1.2, 0xf2f2f2, 0.8, 0.4, -0.2);
+      scene.add(cg);
+      clouds.push({
+        group: cg,
+        speed: 0.45 + (i % 3) * 0.18,
+      });
+    }
+
+    // -------------------------------------------------------------------------
+    // Ring Bell Audio + Voxel Pop Particles
+    // -------------------------------------------------------------------------
+    let audioCtx = null;
+    const bellNotes = [];
+
+    function ringBicycleBell() {
+      // Synthesize a sweet bicycle bell "brrring-brrring!"
+      try {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+
+        [0, 0.13].forEach((delay) => {
+          const now = audioCtx.currentTime + delay;
+          [1180, 1770, 2950].forEach((freq, idx) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = idx === 0 ? 'triangle' : 'sine';
+            osc.frequency.setValueAtTime(freq, now);
+            gain.gain.setValueAtTime(0.08 / (idx + 1), now);
+            gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.45);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 0.46);
+          });
+        });
+      } catch (_) {
+        // Ignore if audio is blocked
+      }
+
+      // Spawn 3 cheerful voxel music-note cubes above the pelican
+      for (let i = 0; i < 3; i++) {
+        const note = addBox(scene, 0.18, 0.18, 0.18, 0x1e1e1e, 0, 0, 0, false);
+        note.position.copy(bikeGroup.position).add(new THREE.Vector3(
+          (Math.random() - 0.5) * 0.6,
+          2.2,
+          (Math.random() - 0.5) * 0.6
+        ));
+        bellNotes.push({
+          mesh: note,
+          vy: 1.5 + Math.random() * 0.8,
+          vx: (Math.random() - 0.5) * 0.7,
+          vz: (Math.random() - 0.5) * 0.7,
+          life: 1.0,
+        });
+      }
+
+      // Excite bunnies!
+      bunnies.forEach((b) => { b.excited = 1.6; });
+    }
+
+    // -------------------------------------------------------------------------
+    // UI Controls
+    // -------------------------------------------------------------------------
+    let followPelican = false;
+    let isPaused = false;
+
+/*
+    const btnBell = document.getElementById('btn-bell');
+    const btnFollow = document.getElementById('btn-follow');
+    const btnPause = document.getElementById('btn-pause');
+
+    btnBell.addEventListener('click', ringBicycleBell);
+    btnFollow.addEventListener('click', () => {
+      followPelican = !followPelican;
+      btnFollow.classList.toggle('active', followPelican);
+    });
+    btnPause.addEventListener('click', () => {
+      isPaused = !isPaused;
+      btnPause.classList.toggle('active', isPaused);
+      btnPause.textContent = isPaused ? 'Resume' : 'Pause';
+    });
+
+*/
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        ringBicycleBell();
+      }
+    });
+    
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Enter') {
+        e.preventDefault();
+        followPelican = !followPelican;
+      }
+    });
+
+    // -------------------------------------------------------------------------
+    // Animation Loop
+    // -------------------------------------------------------------------------
+    const clock = new THREE.Clock();
+    let elapsed = 0;
+    let bikeU = 0;
+    const prevCamTarget = new THREE.Vector3(0, 2.5, 0);
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const rawDt = Math.min(clock.getDelta(), 0.05);
+      const dt = isPaused ? 0 : rawDt;
+      elapsed += dt;
+
+      // 1. Pelican & Bicycle along closed path
+      const loopDuration = 28; // seconds per lap
+      bikeU = (bikeU + dt / loopDuration) % 1;
+
+      const pos = bikeCurve.getPointAt(bikeU);
+      const nextPos = bikeCurve.getPointAt((bikeU + 0.008) % 1);
+      const farPos = bikeCurve.getPointAt((bikeU + 0.025) % 1);
+
+      bikeGroup.position.copy(pos);
+      bikeGroup.lookAt(nextPos);
+
+      // Gentle lean into corners + happy pedal bob
+      const dir1 = nextPos.clone().sub(pos).normalize();
+      const dir2 = farPos.clone().sub(nextPos).normalize();
+      const turn = dir1.x * dir2.z - dir1.z * dir2.x;
+      bikeGroup.rotation.z += turn * 1.4;
+      pelicanGroup.position.y = 1.05 + Math.abs(Math.sin(elapsed * 8)) * 0.04;
+      pelicanHead.rotation.y = Math.sin(elapsed * 2.2) * 0.18;
+      scarfTail.rotation.x = Math.sin(elapsed * 12) * 0.25;
+
+      // Spin wheels & pedals
+      const wheelSpin = dt * 6.2;
+      frontWheel.rotation.x += wheelSpin;
+      backWheel.rotation.x += wheelSpin;
+      crankGroup.rotation.x += wheelSpin;
+      leftFoot.position.y = -0.35 + Math.sin(elapsed * 6.2) * 0.14;
+      rightFoot.position.y = -0.35 - Math.sin(elapsed * 6.2) * 0.14;
+
+      // 2. Windmills
+      windmillRotors.forEach((w) => {
+        w.rotor.rotation.z -= dt * w.speed;
+      });
+
+      // 3. Hopping Bunnies
+      bunnies.forEach((b) => {
+        const boost = b.excited > 0 ? 1.8 : 1.0;
+        if (b.excited > 0) b.excited = Math.max(0, b.excited - dt);
+        b.phase += dt * b.speed * boost;
+
+        const bx = b.cx + Math.cos(b.phase) * b.radius;
+        const bz = b.cz + Math.sin(b.phase) * b.radius;
+        const groundY = getSurfaceY(bx, bz);
+        const hopWave = Math.abs(Math.sin(elapsed * 4.8 * boost + b.cx));
+        const hopHeight = hopWave * (b.excited > 0 ? 0.65 : 0.42);
+
+        b.group.position.set(bx, groundY + hopHeight, bz);
+
+        // Face forward along circular hop path
+        const dirSign = b.speed >= 0 ? 1 : -1;
+        b.group.rotation.y = Math.atan2(-Math.sin(b.phase) * dirSign, Math.cos(b.phase) * dirSign);
+
+        // Cute squash & stretch + floppy ears
+        const stretch = 1 + hopWave * 0.14;
+        const squash = 1 / Math.sqrt(stretch);
+        b.group.scale.set(squash, stretch, squash);
+        b.ears.rotation.x = -0.25 - hopWave * 0.35;
+      });
+
+      // 4. Waving Villagers reacting to Pelican
+      villagers.forEach((v) => {
+        const distToPelican = v.group.position.distanceTo(bikeGroup.position);
+        const isNear = distToPelican < 6.8;
+
+        if (isNear) {
+          // Turn excitedly toward the pelican, wave fast & bounce!
+          const toPelican = Math.atan2(
+            bikeGroup.position.x - v.group.position.x,
+            bikeGroup.position.z - v.group.position.z
+          );
+          v.group.rotation.y = toPelican;
+          v.group.position.y = v.baseY + Math.abs(Math.sin(elapsed * 9 + v.phase)) * 0.18;
+          v.wavePivot.rotation.z = 2.3 + Math.sin(elapsed * 14 + v.phase) * 0.65;
+          v.heart.visible = true;
+          v.heart.position.y = 1.85 + Math.sin(elapsed * 6 + v.phase) * 0.1;
+          v.heart.rotation.y += dt * 2.5;
+        } else {
+          // Relaxed idle wave now and then
+          v.group.rotation.y += (v.baseAngle - v.group.rotation.y) * 0.05;
+          v.group.position.y = v.baseY;
+          v.wavePivot.rotation.z = 0.2 + Math.max(0, Math.sin(elapsed * 1.4 + v.phase)) * 1.5;
+          v.heart.visible = false;
+        }
+      });
+
+      // 5. Chimney Smoke & Bell Notes
+      smokePuffs.forEach((s) => {
+        const t = (elapsed * 0.38 + s.phase) % 1;
+        s.mesh.position.set(
+          s.origin.x + Math.sin(t * 6 + s.phase * 10) * 0.22 + t * 0.4,
+          s.origin.y + t * 2.6,
+          s.origin.z + Math.cos(t * 5) * 0.15
+        );
+        const sc = Math.sin(t * Math.PI) * 1.1;
+        s.mesh.scale.set(sc, sc, sc);
+      });
+
+      for (let i = bellNotes.length - 1; i >= 0; i--) {
+        const n = bellNotes[i];
+        n.life -= dt * 0.9;
+        if (n.life <= 0) {
+          scene.remove(n.mesh);
+          bellNotes.splice(i, 1);
+          continue;
+        }
+        n.mesh.position.x += n.vx * dt;
+        n.mesh.position.y += n.vy * dt;
+        n.mesh.position.z += n.vz * dt;
+        n.mesh.rotation.y += dt * 4;
+        const s = n.life * 0.22;
+        n.mesh.scale.set(s, s, s);
+      }
+
+      // 6. Bobbing Voxel Sea, Boat & Drifting Clouds
+      waterGrid.forEach((w, i) => {
+        const wave = Math.sin(elapsed * 1.8 + w.phase) * 0.14;
+        dummy.position.set(w.x, 0.2 + wave, w.z);
+        dummy.scale.set(1, 0.7, 1);
+        dummy.updateMatrix();
+        waterInst.setMatrixAt(i, dummy.matrix);
+      });
+      waterInst.instanceMatrix.needsUpdate = true;
+
+      boat.position.y = 0.62 + Math.sin(elapsed * 2.1) * 0.08;
+      boat.rotation.z = Math.sin(elapsed * 1.6) * 0.05;
+
+      clouds.forEach((c) => {
+        c.group.position.x += c.speed * dt;
+        if (c.group.position.x > 30) c.group.position.x = -30;
+      });
+
+      // 7. Follow Pelican Camera Mode
+      if (followPelican) {
+        const desiredTarget = bikeGroup.position.clone().add(new THREE.Vector3(0, 1.3, 0));
+        const deltaMove = desiredTarget.clone().sub(controls.target).multiplyScalar(0.08);
+        controls.target.add(deltaMove);
+        camera.position.add(deltaMove);
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    animate();
+
+    // -------------------------------------------------------------------------
+    // Resize Handler
+    // -------------------------------------------------------------------------
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>

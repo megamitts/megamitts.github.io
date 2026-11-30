@@ -1,0 +1,2433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Christmas Tree of Doom - C64 Christmas Chaos 2026</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: #141418;
+      color: #b2b2b2;
+      font-family: "Courier New", Courier, monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      user-select: none;
+    }
+    .bezel {
+      background: #2b2927;
+      padding: 16px 20px 14px;
+      border-radius: 10px;
+      border: 3px solid #494540;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.85), inset 0 2px 4px rgba(255,255,255,0.08);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      max-width: 98vw;
+    }
+    .screen-wrap {
+      position: relative;
+      border: 4px solid #0e0e10;
+      border-radius: 6px;
+      overflow: hidden;
+      box-shadow: inset 0 0 18px rgba(0,0,0,0.9);
+      background: #000;
+    }
+    canvas {
+      display: block;
+      width: min(88vw, 920px);
+      height: auto;
+      aspect-ratio: 368 / 248;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+    .scanlines::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(0, 0, 0, 0) 0px,
+        rgba(0, 0, 0, 0) 2px,
+        rgba(0, 0, 0, 0.24) 3px,
+        rgba(0, 0, 0, 0.24) 4px
+      );
+    }
+    .controls-bar {
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: #9c9890;
+    }
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .key {
+      background: #3d3a36;
+      color: #edf171;
+      border: 1px solid #5c5750;
+      border-radius: 3px;
+      padding: 1px 5px;
+      font-weight: bold;
+    }
+    .btn-row {
+      display: flex;
+      gap: 8px;
+    }
+    button {
+      background: #3d3a36;
+      color: #75cec8;
+      border: 1px solid #5c5750;
+      border-radius: 4px;
+      padding: 4px 9px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #4e4a45;
+      color: #ffffff;
+    }
+  </style>
+</head>
+<body>
+  <div class="bezel">
+    <div class="screen-wrap scanlines" id="screenWrap">
+      <canvas id="c64" width="368" height="248"></canvas>
+    </div>
+    <div class="controls-bar">
+      <div class="badges">
+        <span><span class="key">ARROWS</span>/<span class="key">WASD</span> MOVE</span>
+        <span><span class="key">SPACE</span>/<span class="key">Z</span> FIRE</span>
+        <span><span class="key">ENTER</span> START</span>
+        <span><span class="key">P</span> PAUSE</span>
+        <span><span class="key">M</span> MUTE</span>
+        <span><span class="key">I</span> INFINITY ON/OFF</span>
+        <span>USB GAMEPAD OK</span>
+      </div>
+      <div class="btn-row">
+        <button id="btnAudio">SID SOUND: ON</button>
+        <button id="btnMusic">MUSIC: ON</button>
+        <button id="btnCrt">CRT: ON</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+
+let infinite = false;
+(() => {
+  "use strict";
+
+  // =========================================================================
+  // 1. COMMODORE 64 PALETTE & SCREEN GEOMETRY (320x200 + 24px VIC-II BORDER)
+  // =========================================================================
+  const BORDER = 24;
+  const SCREEN_W = 320;
+  const SCREEN_H = 200;
+  const TOTAL_W = SCREEN_W + BORDER * 2; // 368
+  const TOTAL_H = SCREEN_H + BORDER * 2; // 248
+
+  // Authentic Colodore/Pepto C64 16-colour palette
+  const C64_RGB = [
+    [0x00, 0x00, 0x00], // 0  Black
+    [0xFF, 0xFF, 0xFF], // 1  White
+    [0x81, 0x33, 0x38], // 2  Red
+    [0x75, 0xCE, 0xC8], // 3  Cyan
+    [0x8E, 0x3C, 0x97], // 4  Purple
+    [0x56, 0xAC, 0x4D], // 5  Green
+    [0x2E, 0x2C, 0x9B], // 6  Blue
+    [0xED, 0xF1, 0x71], // 7  Yellow
+    [0x8E, 0x50, 0x29], // 8  Orange
+    [0x55, 0x38, 0x00], // 9  Brown
+    [0xC4, 0x6C, 0x71], // 10 Light Red
+    [0x4A, 0x4A, 0x4A], // 11 Dark Grey
+    [0x7B, 0x7B, 0x7B], // 12 Grey
+    [0xA9, 0xFF, 0x9F], // 13 Light Green
+    [0x70, 0x6D, 0xEB], // 14 Light Blue
+    [0xB2, 0xB2, 0xB2]  // 15 Light Grey
+  ];
+
+  const COL = {
+    BLACK: 0, WHITE: 1, RED: 2, CYAN: 3, PURPLE: 4, GREEN: 5, BLUE: 6, YELLOW: 7,
+    ORANGE: 8, BROWN: 9, LRED: 10, DGREY: 11, GREY: 12, LGREEN: 13, LBLUE: 14, LGREY: 15
+  };
+
+  const isLittleEndian = (() => {
+    const b = new ArrayBuffer(4);
+    new DataView(b).setUint32(0, 0x11223344, true);
+    return new Uint8Array(b)[0] === 0x44;
+  })();
+
+  const PALETTE_U32 = new Uint32Array(16);
+  for (let i = 0; i < 16; i++) {
+    const [r, g, b] = C64_RGB[i];
+    PALETTE_U32[i] = isLittleEndian
+      ? (0xFF000000 | (b << 16) | (g << 8) | r) >>> 0
+      : ((r << 24) | (g << 16) | (b << 8) | 0xFF) >>> 0;
+  }
+
+  const canvas = document.getElementById("c64");
+  const ctx = canvas.getContext("2d", { alpha: false });
+  const imgData = ctx.createImageData(TOTAL_W, TOTAL_H);
+  const fb = new Uint32Array(imgData.data.buffer);
+
+  // Border & raster bar state
+  let borderFlashTimer = 0;
+  let borderFlashColor = COL.RED;
+
+  function clearFrame(bgCol = COL.BLACK, brCol = COL.BLACK) {
+    const bU32 = PALETTE_U32[brCol];
+    const sU32 = PALETTE_U32[bgCol];
+    fb.fill(bU32);
+    for (let y = 0; y < SCREEN_H; y++) {
+      const row = (y + BORDER) * TOTAL_W + BORDER;
+      fb.fill(sU32, row, row + SCREEN_W);
+    }
+  }
+
+  function drawRasterBorder(tick) {
+    const cols = [COL.RED, COL.GREEN, COL.YELLOW, COL.CYAN, COL.PURPLE, COL.LGREEN, COL.BLUE, COL.LRED];
+    for (let y = 0; y < TOTAL_H; y++) {
+      const inScreenY = y >= BORDER && y < BORDER + SCREEN_H;
+      const cIdx = cols[Math.floor((y + tick * 2) / 6) % cols.length];
+      const u32 = PALETTE_U32[cIdx];
+      const rowStart = y * TOTAL_W;
+      if (!inScreenY) {
+        fb.fill(u32, rowStart, rowStart + TOTAL_W);
+      } else {
+        fb.fill(u32, rowStart, rowStart + BORDER);
+        fb.fill(u32, rowStart + BORDER + SCREEN_W, rowStart + TOTAL_W);
+      }
+    }
+  }
+
+  function pset(x, y, col) {
+    const ix = x | 0;
+    const iy = y | 0;
+    if (ix < 0 || ix >= SCREEN_W || iy < 0 || iy >= SCREEN_H) return;
+    fb[(iy + BORDER) * TOTAL_W + (ix + BORDER)] = PALETTE_U32[col];
+  }
+
+  function fillRect(x, y, w, h, col) {
+    let x0 = x | 0, y0 = y | 0, x1 = (x + w) | 0, y1 = (y + h) | 0;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > SCREEN_W) x1 = SCREEN_W;
+    if (y1 > SCREEN_H) y1 = SCREEN_H;
+    if (x0 >= x1 || y0 >= y1) return;
+    const u32 = PALETTE_U32[col];
+    for (let py = y0; py < y1; py++) {
+      const row = (py + BORDER) * TOTAL_W + BORDER;
+      fb.fill(u32, row + x0, row + x1);
+    }
+  }
+
+  function drawHLine(x0, x1, y, col) {
+    fillRect(x0, y, x1 - x0 + 1, 1, col);
+  }
+
+  // =========================================================================
+  // 2. AUTHENTIC C64 8x8 BITMAP FONT
+  // =========================================================================
+  const FONT = {
+    " ": [0,0,0,0,0,0,0,0],
+    "A": [0b00111100,0b01100110,0b01100110,0b01111110,0b01100110,0b01100110,0b01100110,0b00000000],
+    "B": [0b01111100,0b01100110,0b01100110,0b01111100,0b01100110,0b01100110,0b01111100,0b00000000],
+    "C": [0b00111100,0b01100110,0b01100000,0b01100000,0b01100000,0b01100110,0b00111100,0b00000000],
+    "D": [0b01111000,0b01101100,0b01100110,0b01100110,0b01100110,0b01101100,0b01111000,0b00000000],
+    "E": [0b01111110,0b01100000,0b01100000,0b01111100,0b01100000,0b01100000,0b01111110,0b00000000],
+    "F": [0b01111110,0b01100000,0b01100000,0b01111100,0b01100000,0b01100000,0b01100000,0b00000000],
+    "G": [0b00111100,0b01100110,0b01100000,0b01101110,0b01100110,0b01100110,0b00111110,0b00000000],
+    "H": [0b01100110,0b01100110,0b01100110,0b01111110,0b01100110,0b01100110,0b01100110,0b00000000],
+    "I": [0b00111100,0b00011000,0b00011000,0b00011000,0b00011000,0b00011000,0b00111100,0b00000000],
+    "J": [0b00011110,0b00001100,0b00001100,0b00001100,0b01101100,0b01101100,0b00111000,0b00000000],
+    "K": [0b01100110,0b01101100,0b01111000,0b01110000,0b01111000,0b01101100,0b01100110,0b00000000],
+    "L": [0b01100000,0b01100000,0b01100000,0b01100000,0b01100000,0b01100000,0b01111110,0b00000000],
+    "M": [0b01100011,0b01110111,0b01111111,0b01101011,0b01100011,0b01100011,0b01100011,0b00000000],
+    "N": [0b01100110,0b01110110,0b01111110,0b01111110,0b01101110,0b01100110,0b01100110,0b00000000],
+    "O": [0b00111100,0b01100110,0b01100110,0b01100110,0b01100110,0b01100110,0b00111100,0b00000000],
+    "P": [0b01111100,0b01100110,0b01100110,0b01111100,0b01100000,0b01100000,0b01100000,0b00000000],
+    "Q": [0b00111100,0b01100110,0b01100110,0b01100110,0b01101110,0b00111100,0b00001110,0b00000000],
+    "R": [0b01111100,0b01100110,0b01100110,0b01111100,0b01111000,0b01101100,0b01100110,0b00000000],
+    "S": [0b00111100,0b01100110,0b01100000,0b00111100,0b00000110,0b01100110,0b00111100,0b00000000],
+    "T": [0b01111110,0b00011000,0b00011000,0b00011000,0b00011000,0b00011000,0b00011000,0b00000000],
+    "U": [0b01100110,0b01100110,0b01100110,0b01100110,0b01100110,0b01100110,0b00111100,0b00000000],
+    "V": [0b01100110,0b01100110,0b01100110,0b01100110,0b01100110,0b00111100,0b00011000,0b00000000],
+    "W": [0b01100011,0b01100011,0b01100011,0b01101011,0b01111111,0b01110111,0b01100011,0b00000000],
+    "X": [0b01100110,0b01100110,0b00111100,0b00011000,0b00111100,0b01100110,0b01100110,0b00000000],
+    "Y": [0b01100110,0b01100110,0b01100110,0b00111100,0b00011000,0b00011000,0b00011000,0b00000000],
+    "Z": [0b01111110,0b00000110,0b00001100,0b00011000,0b00110000,0b01100000,0b01111110,0b00000000],
+    "0": [0b00111100,0b01100110,0b01101110,0b01110110,0b01100110,0b01100110,0b00111100,0b00000000],
+    "1": [0b00011000,0b00111000,0b00011000,0b00011000,0b00011000,0b00011000,0b01111110,0b00000000],
+    "2": [0b00111100,0b01100110,0b00000110,0b00011100,0b00110000,0b01100000,0b01111110,0b00000000],
+    "3": [0b00111100,0b01100110,0b00000110,0b00011100,0b00000110,0b01100110,0b00111100,0b00000000],
+    "4": [0b00001100,0b00011100,0b00101100,0b01001100,0b01111110,0b00001100,0b00001100,0b00000000],
+    "5": [0b01111110,0b01100000,0b01111100,0b00000110,0b00000110,0b01100110,0b00111100,0b00000000],
+    "6": [0b00111100,0b01100000,0b01111100,0b01100110,0b01100110,0b01100110,0b00111100,0b00000000],
+    "7": [0b01111110,0b00000110,0b00001100,0b00011000,0b00011000,0b00011000,0b00011000,0b00000000],
+    "8": [0b00111100,0b01100110,0b01100110,0b00111100,0b01100110,0b01100110,0b00111100,0b00000000],
+    "9": [0b00111100,0b01100110,0b01100110,0b00111110,0b00000110,0b00000110,0b00111100,0b00000000],
+    "!": [0b00011000,0b00011000,0b00011000,0b00011000,0b00011000,0b00000000,0b00011000,0b00000000],
+    "?": [0b00111100,0b01100110,0b00000110,0b00011100,0b00011000,0b00000000,0b00011000,0b00000000],
+    ".": [0b00000000,0b00000000,0b00000000,0b00000000,0b00000000,0b00011000,0b00011000,0b00000000],
+    ",": [0b00000000,0b00000000,0b00000000,0b00000000,0b00000000,0b00011000,0b00011000,0b00110000],
+    ":": [0b00000000,0b00011000,0b00011000,0b00000000,0b00011000,0b00011000,0b00000000,0b00000000],
+    "-": [0b00000000,0b00000000,0b00000000,0b01111110,0b00000000,0b00000000,0b00000000,0b00000000],
+    "+": [0b00000000,0b00011000,0b00011000,0b01111110,0b00011000,0b00011000,0b00000000,0b00000000],
+    "/": [0b00000010,0b00000110,0b00001100,0b00011000,0b00110000,0b01100000,0b01000000,0b00000000],
+    "*": [0b00000000,0b01011010,0b00111100,0b01111110,0b00111100,0b01011010,0b00000000,0b00000000],
+    "(": [0b00001100,0b00011000,0b00110000,0b00110000,0b00110000,0b00011000,0b00001100,0b00000000],
+    ")": [0b00110000,0b00011000,0b00001100,0b00001100,0b00001100,0b00011000,0b00110000,0b00000000],
+    "'": [0b00011000,0b00011000,0b00110000,0b00000000,0b00000000,0b00000000,0b00000000,0b00000000],
+    ">": [0b01100000,0b00110000,0b00011000,0b00001100,0b00011000,0b00110000,0b01100000,0b00000000],
+    "<": [0b00001100,0b00011000,0b00110000,0b01100000,0b00110000,0b00011000,0b00001100,0b00000000],
+    "=": [0b00000000,0b00000000,0b01111110,0b00000000,0b01111110,0b00000000,0b00000000,0b00000000],
+    "[": [0b00111100,0b00110000,0b00110000,0b00110000,0b00110000,0b00110000,0b00111100,0b00000000],
+    "]": [0b00111100,0b00001100,0b00001100,0b00001100,0b00001100,0b00001100,0b00111100,0b00000000]
+  };
+
+  function drawChar(x, y, ch, col) {
+    const glyph = FONT[ch] || FONT[" "];
+    const u32 = PALETTE_U32[col];
+    for (let r = 0; r < 8; r++) {
+      const py = (y + r) | 0;
+      if (py < 0 || py >= SCREEN_H) continue;
+      const bits = glyph[r];
+      if (!bits) continue;
+      const rowOffset = (py + BORDER) * TOTAL_W + BORDER;
+      for (let c = 0; c < 8; c++) {
+        if (bits & (0x80 >> c)) {
+          const px = (x + c) | 0;
+          if (px >= 0 && px < SCREEN_W) {
+            fb[rowOffset + px] = u32;
+          }
+        }
+      }
+    }
+  }
+
+  function drawText(x, y, str, col, shadowCol = -1) {
+    const s = String(str).toUpperCase();
+    for (let i = 0; i < s.length; i++) {
+      const cx = x + i * 8;
+      if (shadowCol >= 0) drawChar(cx + 1, y + 1, s[i], shadowCol);
+      drawChar(cx, y, s[i], col);
+    }
+  }
+
+  function drawCenteredText(y, str, col, shadowCol = -1) {
+    const x = ((SCREEN_W - String(str).length * 8) / 2) | 0;
+    drawText(x, y, str, col, shadowCol);
+  }
+
+  // =========================================================================
+  // 3. PIXEL ART SPRITE DEFINITIONS (C64 PALETTE MAPPED)
+  // =========================================================================
+  const CHAR_TO_COL = {
+    ".": -1,
+    "0": 0, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7,
+    "8": 8, "9": 9, "A": 10, "B": 11, "C": 12, "D": 13, "E": 14, "F": 15
+  };
+
+  function compileSprite(rows) {
+    const h = rows.length;
+    const w = rows[0].length;
+    const pixels = new Int8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const ch = rows[y][x];
+        pixels[y * w + x] = CHAR_TO_COL[ch] !== undefined ? CHAR_TO_COL[ch] : -1;
+      }
+    }
+    return { w, h, pixels };
+  }
+
+  function drawSprite(spr, cx, cy, overrideCol = -1, flipX = false) {
+    const x0 = (cx - (spr.w >> 1)) | 0;
+    const y0 = (cy - (spr.h >> 1)) | 0;
+    for (let y = 0; y < spr.h; y++) {
+      const py = y0 + y;
+      if (py < 0 || py >= SCREEN_H) continue;
+      const rowOff = (py + BORDER) * TOTAL_W + BORDER;
+      for (let x = 0; x < spr.w; x++) {
+        const sx = flipX ? (spr.w - 1 - x) : x;
+        const c = spr.pixels[y * spr.w + sx];
+        if (c < 0) continue;
+        const px = x0 + x;
+        if (px >= 0 && px < SCREEN_W) {
+          fb[rowOff + px] = PALETTE_U32[overrideCol >= 0 ? overrideCol : c];
+        }
+      }
+    }
+  }
+
+  const SPR_ELF = [
+    compileSprite([
+      "......11......",
+      ".....2222.....",
+      "....222222....",
+      "...22222222...",
+      "..1111111111..",
+      "...AAAAAAAA...",
+      "...A0AAAA0A...",
+      "...AAAAAAAA...",
+      "....DDDDDD....",
+      "...55577555...",
+      "..5555555555..",
+      "..A.555555.A..",
+      "....55..55....",
+      "....22..22....",
+      "...222..222...",
+      ".............."
+    ]),
+    compileSprite([
+      "......11......",
+      ".....2222.....",
+      "....222222....",
+      "...22222222...",
+      "..1111111111..",
+      "...AAAAAAAA...",
+      "...A0AAAA0A...",
+      "...AAAAAAAA...",
+      "....DDDDDD....",
+      "...55577555...",
+      "..5555555555..",
+      "..A.555555.A..",
+      "....55..55....",
+      "...22....22...",
+      "..222....222..",
+      ".............."
+    ])
+  ];
+
+  const SPR_LIFE = compileSprite([
+    ".22.22.",
+    "2A22222",
+    "2222222",
+    ".22222.",
+    "..222..",
+    "...2...",
+    "......."
+  ]);
+
+  const SPR_EVIL_STAR = [
+    compileSprite([
+      "...........1...........",
+      "..........777..........",
+      "..........777..........",
+      ".........77777.........",
+      ".........77777.........",
+      ".777777777777777777777.",
+      "..7777711777777777777..",
+      "...77771770077700777...",
+      "....777777007770077....",
+      ".....7777777777777.....",
+      "......77777888777......",
+      "......77770000077......",
+      ".....7777777777777.....",
+      ".....7777777777777.....",
+      "....7777777.7777777....",
+      "...77777.......77777...",
+      "..7777...........7777..",
+      ".777...............777.",
+      ".7...................7.",
+      ".......................",
+      "......................."
+    ]),
+    compileSprite([
+      "...........1...........",
+      "..........717..........",
+      "..........777..........",
+      ".........77177.........",
+      "........7777777........",
+      "17777777777777777777771",
+      ".777777177777777777777.",
+      "..7777772277777227777..",
+      "...77777212777212777...",
+      "....777722777772277....",
+      ".....7777788887777.....",
+      ".....7770001100077.....",
+      ".....7770222222077.....",
+      "....777770000077777....",
+      "....7777777.7777777....",
+      "...77777.......77777...",
+      "..7777...........7777..",
+      ".777...............777.",
+      "17...................71",
+      ".......................",
+      "......................."
+    ])
+  ];
+
+  const SPR_SHOT_STD = compileSprite([
+    "..77..",
+    ".3133.",
+    "313333",
+    "333333",
+    ".3333.",
+    "..33.."
+  ]);
+
+  const SPR_SHOT_DBL = compileSprite([
+    ".1D.",
+    "1DDD",
+    "DDDD",
+    "D55D",
+    ".55."
+  ]);
+
+  const SPR_SHOT_TRI = compileSprite([
+    ".17.",
+    "1777",
+    "7727",
+    "7227",
+    ".77."
+  ]);
+
+  const SPR_SHOT_EXP = compileSprite([
+    "..77..",
+    ".7187.",
+    "782287",
+    "782287",
+    ".7887.",
+    "..77.."
+  ]);
+
+  const SPR_SHOT_GOLD = compileSprite([
+    "..1111..",
+    ".177771.",
+    "17117771",
+    "77177877",
+    "77778877",
+    "17788771",
+    ".777777.",
+    "..7777.."
+  ]);
+
+  const SPR_BAUBLE_RED = compileSprite([
+    "..77..",
+    ".2122.",
+    "212222",
+    "222222",
+    ".2222.",
+    "..22.."
+  ]);
+
+  const SPR_BAUBLE_PURP = compileSprite([
+    "..77..",
+    ".4144.",
+    "414444",
+    "444444",
+    ".4444.",
+    "..44.."
+  ]);
+
+  const SPR_BAUBLE_ANGRY = compileSprite([
+    "...77...",
+    "..2222..",
+    ".202202.",
+    "22722722",
+    "22222222",
+    ".201102.",
+    "..2222..",
+    "...22..."
+  ]);
+
+  const SPR_CANDY_CANE = [
+    compileSprite([
+      "..2211..",
+      ".212212.",
+      "21....12",
+      "22....21",
+      "......12",
+      "......21",
+      "......12",
+      "......21",
+      "......12",
+      "......22"
+    ]),
+    compileSprite([
+      "..1122..",
+      ".121121.",
+      "12....21",
+      "11....12",
+      "......21",
+      "......12",
+      "......21",
+      "......12",
+      "......21",
+      "......11"
+    ])
+  ];
+
+  const SPR_STAR_PROJ = [
+    compileSprite([
+      "...1...",
+      "...7...",
+      ".7.7.7.",
+      "1771771",
+      ".7.7.7.",
+      "...7...",
+      "...1..."
+    ]),
+    compileSprite([
+      "1.....1",
+      ".7...7.",
+      "..777..",
+      "..717..",
+      "..777..",
+      ".7...7.",
+      "1.....1"
+    ])
+  ];
+
+  const SPR_BRANCH = compileSprite([
+    "....55....",
+    "..55DD55..",
+    ".5D5555D5.",
+    "5559999555",
+    ".5D5555D5.",
+    "...5555..."
+  ]);
+
+  const SPR_FAIRY_STRING = compileSprite([
+    ".2.7.3.",
+    "5151515",
+    ".2.7.3."
+  ]);
+
+  const SPR_EXPLOSION = [
+    compileSprite([
+      "...11...",
+      "..1771..",
+      ".171171.",
+      "17111171",
+      "17111171",
+      ".171171.",
+      "..1771..",
+      "...11..."
+    ]),
+    compileSprite([
+      ".7....7.",
+      "..7887..",
+      ".781187.",
+      "78177187",
+      "78177187",
+      ".781187.",
+      "..7887..",
+      ".7....7."
+    ]),
+    compileSprite([
+      "8..22..8",
+      ".8.88.8.",
+      "..2882..",
+      "288..882",
+      "288..882",
+      "..2882..",
+      ".8.88.8.",
+      "8..22..8"
+    ]),
+    compileSprite([
+      "2......2",
+      "..9..9..",
+      ".9....9.",
+      "........",
+      "........",
+      ".9....9.",
+      "..9..9..",
+      "2......2"
+    ])
+  ];
+
+  const SPR_POWERUP_BOX = compileSprite([
+    ".77....77.",
+    "7177777717",
+    ".22277222.",
+    "2222772222",
+    "7777117777",
+    "7777117777",
+    "2222772222",
+    "2222772222",
+    "2222772222",
+    ".22277222."
+  ]);
+
+  // =========================================================================
+  // 4. SID CHIP SYNTHESIZER & JINGLE BELLS SEQUENCER (WEB AUDIO API)
+  // =========================================================================
+  class SidEngine {
+    constructor() {
+      this.ctx = null;
+      this.sfxEnabled = true;
+      this.musicEnabled = true;
+      this.voices = [];
+      this.masterGain = null;
+      this.sidFilter = null;
+      this.pulseWaves = [];
+      this.noiseBuffer = null;
+      this.started = false;
+
+      this.mode = "TITLE"; // "TITLE", "GAME", "VICTORY", "GAMEOVER", "SILENT"
+      this.songStep = 0;
+      this.tickAccum = 0;
+      this.stepTicks = 7;
+      this.arpIndex = 0;
+      this.pwmIndex = 0;
+      this.sfxVoice3Timer = 0;
+      this.sfxVoice2Timer = 0;
+      this.oneShotTicks = 0;
+
+      this.buildSongs();
+    }
+
+    buildSongs() {
+      const N = {
+        R: -1,
+        C2:36, D2:38, E2:40, F2:41, G2:43, A2:45, B2:47,
+        C3:48, D3:50, E3:52, F3:53, G3:55, Gs3:56, A3:57, Bb3:58, B3:59,
+        C4:60, D4:62, E4:64, F4:65, Fs4:66, G4:67, Gs4:68, A4:69, Bb4:70, B4:71,
+        C5:72, D5:74, E5:76, F5:77, Fs5:78, G5:79, Gs5:80, A5:81, Bb5:82, B5:83,
+        C6:84
+      };
+
+      const CH = {
+        C:  [N.C4, N.E4, N.G4],
+        F:  [N.F4, N.A4, N.C5],
+        G:  [N.G4, N.B4, N.D5],
+        D7: [N.D4, N.Fs4, N.A4],
+        Am: [N.A3, N.C4, N.E4],
+        Dm: [N.D4, N.F4, N.A4]
+      };
+
+      const lead = [
+        N.E5, N.R, N.E5, N.R, N.E5, N.R, N.R, N.R,
+        N.E5, N.R, N.E5, N.R, N.E5, N.R, N.R, N.R,
+        N.E5, N.R, N.G5, N.R, N.C5, N.R, N.D5, N.R,
+        N.E5, N.R, N.R,  N.R, N.R,  N.R, N.G4, N.B4,
+        N.F5, N.R, N.F5, N.R, N.F5, N.R, N.F5, N.R,
+        N.F5, N.R, N.E5, N.R, N.E5, N.R, N.E5, N.E5,
+        N.E5, N.R, N.D5, N.R, N.D5, N.R, N.E5, N.R,
+        N.D5, N.R, N.R,  N.R, N.G5, N.R, N.R,  N.R,
+
+        N.E5, N.R, N.E5, N.R, N.E5, N.R, N.R, N.R,
+        N.E5, N.R, N.E5, N.R, N.E5, N.R, N.R, N.R,
+        N.E5, N.R, N.G5, N.R, N.C5, N.R, N.D5, N.R,
+        N.E5, N.R, N.R,  N.R, N.R,  N.R, N.C5, N.D5,
+        N.F5, N.R, N.F5, N.R, N.F5, N.R, N.F5, N.R,
+        N.F5, N.R, N.E5, N.R, N.E5, N.R, N.E5, N.E5,
+        N.G5, N.R, N.G5, N.R, N.F5, N.R, N.D5, N.R,
+        N.C5, N.R, N.R,  N.R, N.R,  N.R, N.R,  N.R,
+
+        N.G4, N.R, N.E5, N.R, N.D5, N.R, N.C5, N.R,
+        N.G4, N.R, N.R,  N.R, N.R,  N.R, N.G4, N.G4,
+        N.G4, N.R, N.E5, N.R, N.D5, N.R, N.C5, N.R,
+        N.A4, N.R, N.R,  N.R, N.R,  N.R, N.R,  N.R,
+
+        N.A4, N.R, N.F5, N.R, N.E5, N.R, N.D5, N.R,
+        N.B4, N.R, N.R,  N.R, N.R,  N.R, N.G5, N.R,
+        N.G5, N.R, N.F5, N.R, N.D5, N.R, N.E5, N.R,
+        N.C5, N.R, N.R,  N.R, N.R,  N.R, N.R,  N.R
+      ];
+
+      const bass = [
+        N.C3,N.C4,N.C3,N.C4, N.C3,N.C4,N.G3,N.C4,
+        N.C3,N.C4,N.C3,N.C4, N.C3,N.C4,N.G3,N.C4,
+        N.C3,N.C4,N.E3,N.G3, N.C3,N.C4,N.B2,N.G3,
+        N.C3,N.C4,N.G3,N.E3, N.C3,N.D3,N.E3,N.G3,
+        N.F3,N.F4,N.F3,N.F4, N.F3,N.F4,N.C3,N.F4,
+        N.C3,N.C4,N.C3,N.C4, N.C3,N.C4,N.G3,N.C4,
+        N.D3,N.D4,N.D3,N.D4, N.D3,N.D4,N.A3,N.D4,
+        N.G3,N.G4,N.F3,N.D3, N.G3,N.F3,N.E3,N.D3,
+
+        N.C3,N.C4,N.C3,N.C4, N.C3,N.C4,N.G3,N.C4,
+        N.C3,N.C4,N.C3,N.C4, N.C3,N.C4,N.G3,N.C4,
+        N.C3,N.C4,N.E3,N.G3, N.C3,N.C4,N.B2,N.G3,
+        N.C3,N.C4,N.G3,N.E3, N.C3,N.E3,N.G3,N.C4,
+        N.F3,N.F4,N.F3,N.F4, N.F3,N.F4,N.C3,N.F4,
+        N.C3,N.C4,N.C3,N.C4, N.A2,N.A3,N.E3,N.A3,
+        N.G3,N.G4,N.G3,N.G4, N.G2,N.G3,N.B2,N.D3,
+        N.C3,N.G3,N.E3,N.G3, N.C3,N.R, N.G2,N.R,
+
+        N.C3,N.C4,N.C3,N.C4, N.C3,N.C4,N.G3,N.C4,
+        N.C3,N.C4,N.E3,N.G3, N.C3,N.C4,N.B2,N.G3,
+        N.C3,N.C4,N.C3,N.C4, N.C3,N.C4,N.E3,N.G3,
+        N.F3,N.F4,N.F3,N.F4, N.F3,N.C4,N.A3,N.F3,
+        N.D3,N.D4,N.F3,N.A3, N.D3,N.D4,N.A3,N.F3,
+        N.G3,N.G4,N.G3,N.G4, N.G3,N.B3,N.D4,N.G3,
+        N.G3,N.G4,N.F3,N.D3, N.C3,N.E3,N.G3,N.C4,
+        N.C3,N.G3,N.E3,N.G3, N.C3,N.E3,N.G3,N.R
+      ];
+
+      const barChords = [
+        CH.C, CH.C, CH.C, CH.C, CH.F, CH.C, CH.D7, CH.G,
+        CH.C, CH.C, CH.C, CH.C, CH.F, CH.C, CH.G,  CH.C,
+        CH.C, CH.C, CH.C, CH.F, CH.Dm, CH.G, CH.G, CH.C
+      ];
+
+      this.jingleBells = { lead, bass, barChords, length: lead.length };
+
+      this.victoryFanfare = [
+        N.C5, N.E5, N.G5, N.C6, N.R, N.G5, N.C6, N.C6, N.C6, N.R, N.R, N.R
+      ];
+
+      this.gameOverTune = [
+        N.E5, N.R, N.D5+1, N.R, N.D5, N.R, N.C5, N.R, N.B4, N.R, N.C5, N.R, N.R, N.R
+      ];
+    }
+
+    midiToFreq(midi) {
+      return 440 * Math.pow(2, (midi - 69) / 12);
+    }
+
+    init() {
+      if (this.ctx) {
+        if (this.ctx.state === "suspended") this.ctx.resume();
+        return;
+      }
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+
+      this.ctx = new AudioCtx();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = 0.24;
+
+      this.sidFilter = this.ctx.createBiquadFilter();
+      this.sidFilter.type = "lowpass";
+      this.sidFilter.frequency.value = 6200;
+      this.sidFilter.Q.value = 2.2;
+
+      this.sidFilter.connect(this.masterGain);
+      this.masterGain.connect(this.ctx.destination);
+
+      const harmonics = 32;
+      for (let d = 0; d < 8; d++) {
+        const duty = 0.12 + (d / 7) * 0.38;
+        const real = new Float32Array(harmonics + 1);
+        const imag = new Float32Array(harmonics + 1);
+        for (let n = 1; n <= harmonics; n++) {
+          real[n] = (2 / (n * Math.PI)) * Math.sin(n * Math.PI * duty);
+        }
+        this.pulseWaves.push(this.ctx.createPeriodicWave(real, imag));
+      }
+
+      const bufLen = 32768;
+      this.noiseBuffer = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
+      const data = this.noiseBuffer.getChannelData(0);
+      let lfsr = 0x7FFFF8;
+      let sampleHold = 0;
+      const holdSteps = Math.max(1, Math.floor(this.ctx.sampleRate / 18000));
+      for (let i = 0; i < bufLen; i++) {
+        if (i % holdSteps === 0) {
+          const bit22 = (lfsr >> 22) & 1;
+          const bit17 = (lfsr >> 17) & 1;
+          lfsr = ((lfsr << 1) | (bit22 ^ bit17)) & 0x7FFFFF;
+          if (lfsr === 0) lfsr = 0x7FFFF8;
+          sampleHold = ((lfsr & 0xFF) / 127.5) - 1.0;
+        }
+        data[i] = sampleHold;
+      }
+
+      for (let v = 0; v < 3; v++) {
+        const osc = this.ctx.createOscillator();
+        osc.setPeriodicWave(this.pulseWaves[2]);
+        osc.frequency.value = 220;
+
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        noise.loop = true;
+
+        const oscGain = this.ctx.createGain();
+        oscGain.gain.value = 1;
+
+        const noiseGain = this.ctx.createGain();
+        noiseGain.gain.value = 0;
+
+        const envGain = this.ctx.createGain();
+        envGain.gain.value = 0;
+
+        osc.connect(oscGain);
+        noise.connect(noiseGain);
+        oscGain.connect(envGain);
+        noiseGain.connect(envGain);
+        envGain.connect(this.sidFilter);
+
+        osc.start();
+        noise.start();
+
+        this.voices.push({
+          osc, oscGain, noiseGain, envGain,
+          envLevel: 0,
+          sustain: 0.4,
+          decayRate: 0.04,
+          baseFreq: 220,
+          freqSlide: 0,
+          vibrato: 0,
+          mode: "PULSE",
+          dutyIdx: 2
+        });
+      }
+
+      this.started = true;
+    }
+
+    setVoiceWaveform(v, mode, dutyIdx = 2) {
+      const voice = this.voices[v];
+      if (!voice || !this.ctx) return;
+      const t = this.ctx.currentTime;
+      if (mode === "NOISE") {
+        voice.oscGain.gain.setValueAtTime(0, t);
+        voice.noiseGain.gain.setValueAtTime(1, t);
+      } else {
+        voice.noiseGain.gain.setValueAtTime(0, t);
+        voice.oscGain.gain.setValueAtTime(1, t);
+        if (mode === "TRI") voice.osc.type = "triangle";
+        else if (mode === "SAW") voice.osc.type = "sawtooth";
+        else {
+          const idx = Math.max(0, Math.min(7, dutyIdx | 0));
+          voice.osc.setPeriodicWave(this.pulseWaves[idx]);
+        }
+      }
+      voice.mode = mode;
+      voice.dutyIdx = dutyIdx;
+    }
+
+    triggerVoice(v, freq, mode, peak, decayRate, sustain, dutyIdx = 2, slide = 0, vibrato = 0) {
+      if (!this.started || !this.ctx) return;
+      const voice = this.voices[v];
+      const t = this.ctx.currentTime;
+      this.setVoiceWaveform(v, mode, dutyIdx);
+      voice.baseFreq = Math.max(30, freq);
+      voice.freqSlide = slide;
+      voice.vibrato = vibrato;
+      voice.osc.frequency.setValueAtTime(voice.baseFreq, t);
+      voice.envLevel = peak;
+      voice.decayRate = decayRate;
+      voice.sustain = sustain;
+      voice.envGain.gain.setTargetAtTime(peak, t, 0.003);
+    }
+
+    setMode(mode, phase = 1) {
+      this.mode = mode;
+      this.songStep = 0;
+      this.tickAccum = 0;
+      if (mode === "TITLE") this.stepTicks = 7;
+      else if (mode === "GAME") {
+        this.stepTicks = phase >= 3 ? 5 : 6;
+      } else if (mode === "VICTORY") {
+        this.stepTicks = 7;
+        this.oneShotTicks = this.victoryFanfare.length * 7;
+      } else if (mode === "GAMEOVER") {
+        this.stepTicks = 9;
+        this.oneShotTicks = this.gameOverTune.length * 9;
+      }
+    }
+
+    update50Hz(phase = 1) {
+      if (!this.started || !this.ctx) return;
+      if (this.ctx.state === "suspended") return;
+
+      const t = this.ctx.currentTime;
+      this.arpIndex = (this.arpIndex + 1) % 3;
+      this.pwmIndex = (this.pwmIndex + 1) % 28;
+
+      if (this.sfxVoice3Timer > 0) this.sfxVoice3Timer--;
+      if (this.sfxVoice2Timer > 0) this.sfxVoice2Timer--;
+
+      if (this.mode === "GAME") {
+        this.stepTicks = phase >= 3 ? 5 : 6;
+      }
+
+      const canPlayMusic = this.musicEnabled && (this.mode === "TITLE" || this.mode === "GAME" ||
+        ((this.mode === "VICTORY" || this.mode === "GAMEOVER") && this.oneShotTicks > 0));
+
+      if (this.oneShotTicks > 0) this.oneShotTicks--;
+
+      if (canPlayMusic) {
+        if (this.tickAccum === 0) {
+          this.playMusicStep(phase);
+        }
+        this.tickAccum++;
+        if (this.tickAccum >= this.stepTicks) {
+          this.tickAccum = 0;
+          this.songStep++;
+        }
+      } else {
+        // Silence non-SFX music voices whenever music stops or one-shot finishes
+        this.voices[0].sustain = 0;
+        this.voices[0].envLevel *= 0.82;
+        if (this.sfxVoice2Timer === 0) {
+          this.voices[1].sustain = 0;
+          this.voices[1].envLevel *= 0.82;
+        }
+        if (this.sfxVoice3Timer === 0) {
+          this.voices[2].sustain = 0;
+          this.voices[2].envLevel *= 0.82;
+        }
+      }
+
+      for (let v = 0; v < 3; v++) {
+        const voice = this.voices[v];
+        if (voice.envLevel > voice.sustain) {
+          voice.envLevel = Math.max(voice.sustain, voice.envLevel - voice.decayRate);
+        } else {
+          voice.envLevel *= 0.96;
+        }
+
+        if (voice.freqSlide !== 0) {
+          voice.baseFreq = Math.max(28, Math.min(4000, voice.baseFreq + voice.freqSlide));
+        }
+
+        let outFreq = voice.baseFreq;
+        if (voice.vibrato > 0) {
+          outFreq += Math.sin(this.pwmIndex * 0.7) * voice.vibrato;
+        }
+
+        if (v === 0 && voice.mode === "PULSE") {
+          const d = 1 + Math.floor((Math.sin(this.pwmIndex * 0.22) + 1) * 2.5);
+          if (d !== voice.dutyIdx) {
+            voice.dutyIdx = d;
+            voice.osc.setPeriodicWave(this.pulseWaves[d]);
+          }
+        }
+
+        if (v === 2 && canPlayMusic && (this.mode === "TITLE" || this.mode === "GAME") && this.sfxVoice3Timer === 0) {
+          const barIdx = Math.floor((this.songStep % this.jingleBells.length) / 8);
+          const chord = this.jingleBells.barChords[barIdx];
+          if (chord && voice.mode !== "NOISE") {
+            outFreq = this.midiToFreq(chord[this.arpIndex]);
+          }
+        }
+
+        voice.osc.frequency.setTargetAtTime(outFreq, t, 0.004);
+        const masterScale = (this.sfxEnabled || this.musicEnabled) ? 1 : 0;
+        voice.envGain.gain.setTargetAtTime(voice.envLevel * masterScale, t, 0.005);
+      }
+    }
+
+    playMusicStep(phase) {
+      if (this.mode === "VICTORY") {
+        const idx = this.songStep % this.victoryFanfare.length;
+        const note = this.victoryFanfare[idx];
+        if (note > 0) {
+          this.triggerVoice(0, this.midiToFreq(note), "PULSE", 0.45, 0.03, 0.25, 2, 0, 3);
+          this.triggerVoice(1, this.midiToFreq(note - 12), "SAW", 0.3, 0.04, 0.15, 4);
+        }
+        return;
+      }
+
+      if (this.mode === "GAMEOVER") {
+        const idx = this.songStep % this.gameOverTune.length;
+        const note = this.gameOverTune[idx];
+        if (note > 0) {
+          this.triggerVoice(0, this.midiToFreq(note), "PULSE", 0.4, 0.03, 0.2, 4, -0.4, 2);
+          this.triggerVoice(1, this.midiToFreq(note - 24), "TRI", 0.35, 0.03, 0.1, 4);
+        }
+        return;
+      }
+
+      const jb = this.jingleBells;
+      const idx = this.songStep % jb.length;
+      const leadNote = jb.lead[idx];
+      const bassNote = jb.bass[idx];
+
+      if (leadNote > 0) {
+        const transpose = (this.mode === "GAME" && phase >= 4) ? 12 : 0;
+        const freq = this.midiToFreq(leadNote + transpose);
+        this.triggerVoice(0, freq, "PULSE", 0.36, 0.032, 0.16, 2, 0, 2.5);
+      } else if (idx % 4 === 0) {
+        this.voices[0].sustain *= 0.6;
+      }
+
+      if (bassNote > 0 && this.sfxVoice2Timer === 0) {
+        const freq = this.midiToFreq(bassNote);
+        const wave = (this.mode === "GAME") ? "SAW" : "PULSE";
+        this.triggerVoice(1, freq, wave, 0.28, 0.045, 0.08, 3);
+      }
+
+      if (this.sfxVoice3Timer === 0) {
+        const beat = idx % 8;
+        if (beat === 0 || beat === 4) {
+          this.triggerVoice(2, 135, "TRI", 0.32, 0.07, 0.0, 4, -14);
+        } else if (beat === 2 || beat === 6) {
+          this.triggerVoice(2, 400, "NOISE", 0.20, 0.055, 0.0, 4);
+        } else {
+          const barIdx = Math.floor(idx / 8);
+          const chord = jb.barChords[barIdx];
+          if (chord) {
+            this.triggerVoice(2, this.midiToFreq(chord[0]), "PULSE", 0.16, 0.02, 0.12, 1);
+          }
+        }
+      }
+    }
+
+    sfxShoot(weaponType = 0) {
+      if (!this.sfxEnabled || !this.started) return;
+      this.sfxVoice3Timer = 7;
+      if (weaponType === 4) {
+        this.triggerVoice(2, 980, "PULSE", 0.42, 0.06, 0, 1, -45);
+      } else if (weaponType === 3) {
+        this.triggerVoice(2, 520, "SAW", 0.40, 0.055, 0, 3, -25);
+      } else {
+        this.triggerVoice(2, 820, "PULSE", 0.32, 0.065, 0, 2, -55);
+      }
+    }
+
+    sfxBossHit() {
+      if (!this.sfxEnabled || !this.started) return;
+      if (this.sfxVoice3Timer > 2) return;
+      this.sfxVoice3Timer = 4;
+      this.triggerVoice(2, 240, "NOISE", 0.25, 0.08, 0, 4, -10);
+    }
+
+    sfxExplosion(big = false) {
+      if (!this.sfxEnabled || !this.started) return;
+      this.sfxVoice3Timer = big ? 28 : 14;
+      this.triggerVoice(2, 180, "NOISE", big ? 0.60 : 0.44, big ? 0.022 : 0.036, 0, 4, -3);
+      if (big) {
+        this.sfxVoice2Timer = 22;
+        this.triggerVoice(1, 140, "SAW", 0.45, 0.025, 0, 4, -4);
+      }
+    }
+
+    sfxPlayerDamage() {
+      if (!this.sfxEnabled || !this.started) return;
+      this.sfxVoice3Timer = 24;
+      this.sfxVoice2Timer = 20;
+      this.triggerVoice(2, 300, "NOISE", 0.55, 0.026, 0, 4);
+      this.triggerVoice(1, 340, "SAW", 0.45, 0.025, 0, 4, -12);
+    }
+
+    sfxPowerup() {
+      if (!this.sfxEnabled || !this.started) return;
+      this.sfxVoice3Timer = 18;
+      this.triggerVoice(2, 523, "PULSE", 0.42, 0.025, 0.1, 2, +38);
+    }
+
+    sfxEnemyAttack(kind = "BAUBLE") {
+      if (!this.sfxEnabled || !this.started) return;
+      if (this.sfxVoice3Timer > 0) return;
+      this.sfxVoice3Timer = 8;
+      if (kind === "STAR") {
+        this.triggerVoice(2, 1100, "TRI", 0.26, 0.045, 0, 4, -40);
+      } else if (kind === "TINSEL") {
+        this.triggerVoice(2, 660, "PULSE", 0.22, 0.04, 0, 1, +25);
+      } else {
+        this.triggerVoice(2, 420, "PULSE", 0.20, 0.05, 0, 3, -18);
+      }
+    }
+
+    sfxPhaseChange() {
+      if (!this.sfxEnabled || !this.started) return;
+      this.sfxVoice2Timer = 26;
+      this.sfxVoice3Timer = 26;
+      this.triggerVoice(1, 180, "SAW", 0.48, 0.02, 0.1, 4, +14);
+      this.triggerVoice(2, 220, "NOISE", 0.42, 0.022, 0, 4);
+    }
+  }
+
+  const sid = new SidEngine();
+
+  // =========================================================================
+  // 5. CHRISTMAS TREE OF DOOM - PROCEDURAL C64 TREE RENDERER
+  // =========================================================================
+  const TREE_CX = 160;
+  const TREE_TOP_Y = 30;
+  const TREE_W = 176;
+  const TREE_H = 92;
+  const TREE_X0 = TREE_CX - (TREE_W >> 1);
+  const TREE_Y0 = 32;
+  const treeBitmap = new Int8Array(TREE_W * TREE_H).fill(-1);
+
+  const TIERS = [
+    { top: 0,  bot: 23, halfWTop: 4,  halfWBot: 26 },
+    { top: 15, bot: 42, halfWTop: 14, halfWBot: 44 },
+    { top: 32, bot: 61, halfWTop: 22, halfWBot: 64 },
+    { top: 49, bot: 80, halfWTop: 32, halfWBot: 84 }
+  ];
+
+  (function buildTreeBitmap() {
+    for (let y = 74; y < 91; y++) {
+      for (let x = (TREE_W >> 1) - 10; x <= (TREE_W >> 1) + 10; x++) {
+        const rel = x - (TREE_W >> 1);
+        let c = COL.BROWN;
+        if (rel === -5 || rel === 2 || rel === 6) c = COL.ORANGE;
+        if (Math.abs(rel) >= 9) c = COL.BLACK;
+        treeBitmap[y * TREE_W + x] = c;
+      }
+    }
+    for (let t = TIERS.length - 1; t >= 0; t--) {
+      const tier = TIERS[t];
+      const h = tier.bot - tier.top;
+      for (let y = tier.top; y <= tier.bot; y++) {
+        const prog = (y - tier.top) / h;
+        const baseHW = tier.halfWTop + (tier.halfWBot - tier.halfWTop) * prog;
+        const jag = Math.sin(prog * Math.PI * 3.5) * 3.5;
+        const hw = Math.round(baseHW + jag);
+        const cx = TREE_W >> 1;
+        for (let dx = -hw; dx <= hw; dx++) {
+          const fringeDrop = Math.round(Math.abs(Math.sin(dx * 0.28)) * 3);
+          if (y > tier.bot - 3 + fringeDrop && y > tier.bot - 2) continue;
+          const px = cx + dx;
+          if (px < 0 || px >= TREE_W) continue;
+          let col = COL.GREEN;
+          if (y >= tier.bot - 3) {
+            col = COL.BLACK;
+          } else if (prog < 0.24 || Math.abs(dx) > hw - 3 || ((px + y * 3) % 11 === 0)) {
+            col = COL.LGREEN;
+          } else if (((px * 7 + y * 5) % 13 === 0)) {
+            col = COL.DGREY;
+          }
+          treeBitmap[y * TREE_W + px] = col;
+        }
+      }
+    }
+  })();
+
+  const TREE_LIGHTS = [
+    { dx: -8, dy: 11, g: 0 }, { dx: 9, dy: 14, g: 1 }, { dx: 0, dy: 18, g: 2 },
+    { dx: -20, dy: 25, g: 3 }, { dx: -5, dy: 29, g: 0 }, { dx: 14, dy: 28, g: 1 }, { dx: 25, dy: 34, g: 2 },
+    { dx: -34, dy: 41, g: 1 }, { dx: -16, dy: 44, g: 2 }, { dx: 4, dy: 43, g: 3 }, { dx: 24, dy: 47, g: 0 }, { dx: 38, dy: 44, g: 1 },
+    { dx: -48, dy: 58, g: 2 }, { dx: -26, dy: 57, g: 3 }, { dx: -7, dy: 59, g: 0 }, { dx: 16, dy: 57, g: 1 }, { dx: 42, dy: 59, g: 2 },
+    { dx: -66, dy: 73, g: 0 }, { dx: -42, dy: 75, g: 1 }, { dx: -18, dy: 72, g: 2 }, { dx: 7, dy: 74, g: 3 }, { dx: 31, dy: 72, g: 0 }, { dx: 58, dy: 74, g: 1 }
+  ];
+
+  const TREE_BAUBLES = [
+    { dx: -12, dy: 16, col: COL.RED, p: 0 },
+    { dx: 14, dy: 21, col: COL.CYAN, p: 1 },
+    { dx: -24, dy: 34, col: COL.YELLOW, p: 2 },
+    { dx: 7, dy: 36, col: COL.PURPLE, p: 3 },
+    { dx: 30, dy: 38, col: COL.RED, p: 4 },
+    { dx: -38, dy: 51, col: COL.CYAN, p: 5 },
+    { dx: -12, dy: 52, col: COL.YELLOW, p: 6 },
+    { dx: 20, dy: 51, col: COL.RED, p: 7 },
+    { dx: 45, dy: 54, col: COL.PURPLE, p: 8 },
+    { dx: -54, dy: 68, col: COL.YELLOW, p: 9 },
+    { dx: -24, dy: 67, col: COL.RED, p: 10 },
+    { dx: 12, dy: 68, col: COL.CYAN, p: 11 },
+    { dx: 46, dy: 69, col: COL.YELLOW, p: 12 }
+  ];
+
+  const TINSEL_ARCS = [
+    { y0: 12, hw: 17, sag: 5 },
+    { y0: 27, hw: 33, sag: 7 },
+    { y0: 45, hw: 51, sag: 9 },
+    { y0: 63, hw: 70, sag: 11 }
+  ];
+
+  function drawChristmasTree(tick, phase, shakeX, flashTimer, starPulse) {
+    const ox = (TREE_X0 + shakeX) | 0;
+    const oy = TREE_Y0;
+    const twitchShift = (phase >= 2 && (tick % 37 < 3)) ? ((tick % 2 === 0) ? 1 : -1) : 0;
+
+    for (let y = 0; y < TREE_H; y++) {
+      const py = oy + y;
+      if (py < 0 || py >= SCREEN_H) continue;
+      const tierTwitch = (y < 60 && y > 18) ? twitchShift : 0;
+      const rowOff = (py + BORDER) * TOTAL_W + BORDER;
+      for (let x = 0; x < TREE_W; x++) {
+        let c = treeBitmap[y * TREE_W + x];
+        if (c < 0) continue;
+
+        if (flashTimer > 0) {
+          c = (flashTimer % 2 === 0) ? COL.WHITE : COL.LRED;
+        } else if (phase === 4 && (tick % 8 < 2) && c === COL.GREEN) {
+          c = COL.RED;
+        }
+
+        const px = ox + x + tierTwitch;
+        if (px >= 0 && px < SCREEN_W) {
+          fb[rowOff + px] = PALETTE_U32[c];
+        }
+      }
+    }
+
+    const tinselCols = [COL.CYAN, COL.WHITE, COL.LGREY, COL.LBLUE];
+    for (let a = 0; a < TINSEL_ARCS.length; a++) {
+      const arc = TINSEL_ARCS[a];
+      for (let dx = -arc.hw; dx <= arc.hw; dx += 2) {
+        const norm = dx / arc.hw;
+        const py = oy + arc.y0 + Math.round(arc.sag * (1 - norm * norm));
+        const px = TREE_CX + shakeX + dx + twitchShift;
+        const c = tinselCols[((dx + tick + a * 3) >> 1) & 3];
+        pset(px, py, c);
+        pset(px, py + 1, (c === COL.WHITE) ? COL.CYAN : COL.LGREY);
+      }
+    }
+
+    const lightPalette = [COL.RED, COL.YELLOW, COL.CYAN, COL.LGREEN, COL.PURPLE, COL.WHITE];
+    const lightSpeed = phase >= 4 ? 3 : phase === 3 ? 5 : 8;
+    for (let i = 0; i < TREE_LIGHTS.length; i++) {
+      const l = TREE_LIGHTS[i];
+      const step = Math.floor(tick / lightSpeed) + l.g;
+      const c = lightPalette[step % lightPalette.length];
+      const lx = TREE_CX + shakeX + l.dx + twitchShift;
+      const ly = oy + l.dy;
+      pset(lx, ly, c);
+      pset(lx + 1, ly, c);
+      pset(lx, ly + 1, (step % 2 === 0) ? COL.WHITE : c);
+    }
+
+    for (let i = 0; i < TREE_BAUBLES.length; i++) {
+      const b = TREE_BAUBLES[i];
+      const wob = Math.round(Math.sin(tick * 0.14 + b.p) * 1.1);
+      const bx = TREE_CX + shakeX + b.dx + wob;
+      const by = oy + b.dy;
+      const col = (flashTimer > 0) ? COL.WHITE : b.col;
+      fillRect(bx - 1, by - 2, 3, 5, col);
+      fillRect(bx - 2, by - 1, 5, 3, col);
+      pset(bx - 1, by - 1, COL.WHITE);
+      pset(bx, by - 3, COL.YELLOW);
+    }
+
+    const starActive = phase >= 3;
+    const starIdx = starActive ? 1 : 0;
+    const sy = TREE_TOP_Y - 2 + (starPulse ? -1 : 0);
+    const sx = TREE_CX + shakeX;
+    if (starActive && (tick % 6 < 3)) {
+      pset(sx, sy - 12, COL.LRED);
+      pset(sx - 13, sy - 2, COL.LRED);
+      pset(sx + 13, sy - 2, COL.LRED);
+      pset(sx - 10, sy + 9, COL.YELLOW);
+      pset(sx + 10, sy + 9, COL.YELLOW);
+    }
+    drawSprite(SPR_EVIL_STAR[starIdx], sx, sy, flashTimer > 0 ? COL.WHITE : -1);
+  }
+
+  function hitTestTree(px, py) {
+    if (Math.abs(px - TREE_CX) <= 12 && py >= TREE_TOP_Y - 12 && py <= TREE_TOP_Y + 8) {
+      return "STAR";
+    }
+    const ry = py - TREE_Y0;
+    if (ry < 0 || ry >= TREE_H) return null;
+    if (ry >= 74 && ry <= 91 && Math.abs(px - TREE_CX) <= 10) {
+      return "TRUNK";
+    }
+    for (let t = 0; t < TIERS.length; t++) {
+      const tier = TIERS[t];
+      if (ry >= tier.top && ry <= tier.bot) {
+        const prog = (ry - tier.top) / (tier.bot - tier.top);
+        const hw = tier.halfWTop + (tier.halfWBot - tier.halfWTop) * prog;
+        if (Math.abs(px - TREE_CX) <= hw) return "BRANCH";
+      }
+    }
+    return null;
+  }
+
+  // =========================================================================
+  // 6. GAME STATE, ENTITIES & INPUT
+  // =========================================================================
+  const MAX_BOSS_HP = 4200;
+  const WPN_NAMES = ["STD", "DBL", "TRI", "EXP", "GOLD"];
+  const PHASE_NAMES = [
+    "",
+    "PHASE 1: A LITTLE FESTIVE CHEER",
+    "PHASE 2: TINSEL TERROR!",
+    "PHASE 3: THE STAR OF EVIL!",
+    "FINAL PHASE: CHRISTMAS CHAOS!"
+  ];
+
+  let highScore = 0;
+  try {
+    highScore = parseInt(localStorage.getItem("ctod_highscore") || "0", 10) || 0;
+  } catch (e) { highScore = 0; }
+
+  function saveHighScore(val) {
+    if (val > highScore) {
+      highScore = val;
+      try { localStorage.setItem("ctod_highscore", String(highScore)); } catch (e) {}
+    }
+  }
+
+  const keys = {};
+  let justPressedFire = false;
+  let justPressedStart = false;
+  let paused = false;
+
+  const state = {
+    screen: "TITLE",
+    tick: 0,
+    score: 0,
+    lives: 3,
+    weapon: 0,
+    prevWeapon: 0,
+    goldTimer: 0,
+    fireCooldown: 0,
+
+    px: 160,
+    py: 176,
+    invulnTimer: 0,
+    hitAnimTimer: 0,
+
+    bossHP: MAX_BOSS_HP,
+    phase: 1,
+    treeShake: 0,
+    treeFlash: 0,
+    bannerText: "",
+    bannerTimer: 0,
+
+    attackTimer: 40,
+    attackStep: 0,
+    spiralAngle: 0,
+    powerupTimer: 320,
+    bossDeathTimer: 0,
+
+    playerShots: [],
+    enemyBullets: [],
+    powerups: [],
+    explosions: [],
+    snow: []
+  };
+
+  for (let i = 0; i < 42; i++) {
+    state.snow.push({
+      x: Math.random() * SCREEN_W,
+      y: Math.random() * SCREEN_H,
+      spd: 0.35 + Math.random() * 0.75,
+      sway: Math.random() * Math.PI * 2,
+      col: (i % 3 === 0) ? COL.WHITE : (i % 3 === 1) ? COL.LGREY : COL.CYAN
+    });
+  }
+
+  function startNewGame() {
+    state.screen = "PLAYING";
+    state.score = 0;
+    state.lives = 3;
+    state.weapon = 0;
+    state.prevWeapon = 0;
+    state.goldTimer = 0;
+    state.fireCooldown = 0;
+    state.px = 160;
+    state.py = 176;
+    state.invulnTimer = 60;
+    state.hitAnimTimer = 0;
+
+    state.bossHP = MAX_BOSS_HP;
+    state.phase = 1;
+    state.treeShake = 0;
+    state.treeFlash = 0;
+    state.bannerText = PHASE_NAMES[1];
+    state.bannerTimer = 110;
+
+    state.attackTimer = 45;
+    state.attackStep = 0;
+    state.spiralAngle = 0;
+    state.powerupTimer = 280;
+    state.bossDeathTimer = 0;
+
+    state.playerShots.length = 0;
+    state.enemyBullets.length = 0;
+    state.powerups.length = 0;
+    state.explosions.length = 0;
+    paused = false;
+
+    sid.setMode("GAME", 1);
+  }
+
+  function addExplosion(x, y, big = false) {
+    state.explosions.push({ x, y, frame: 0, timer: 0, big });
+  }
+
+  function flashBorder(col, frames = 6) {
+    borderFlashColor = col;
+    borderFlashTimer = frames;
+  }
+
+  // =========================================================================
+  // 7. INPUT HANDLING (KEYBOARD + GAMEPAD + MOUSE CLICK)
+  // =========================================================================
+  window.addEventListener("keydown", (e) => {
+    sid.init();
+    const code = e.code;
+    if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Space"].includes(code)) {
+      e.preventDefault();
+    }
+    if (!keys[code]) {
+    	if (code === "KeyI") infinite = !infinite;
+      if (code === "Space" || code === "KeyZ" || code === "KeyJ") justPressedFire = true;
+      if (code === "Enter" || code === "Space") justPressedStart = true;
+      if (code === "KeyP" && state.screen === "PLAYING") paused = !paused;
+      if (code === "KeyM") toggleAudioMute();
+      if (code === "KeyT" && (state.screen === "GAME_OVER" || state.screen === "VICTORY")) {
+        state.screen = "TITLE";
+        sid.setMode("TITLE");
+      }
+    }
+    keys[code] = true;
+  });
+
+  window.addEventListener("keyup", (e) => {
+    keys[e.code] = false;
+  });
+
+  canvas.addEventListener("pointerdown", () => {
+    sid.init();
+    if (state.screen === "TITLE") {
+      startNewGame();
+    } else if ((state.screen === "GAME_OVER" || state.screen === "VICTORY") && state.bossDeathTimer <= 0) {
+      startNewGame();
+    }
+  });
+
+  const btnAudio = document.getElementById("btnAudio");
+  const btnMusic = document.getElementById("btnMusic");
+  const btnCrt = document.getElementById("btnCrt");
+  const screenWrap = document.getElementById("screenWrap");
+
+  function toggleAudioMute() {
+    sid.init();
+    const anyOn = sid.sfxEnabled || sid.musicEnabled;
+    sid.sfxEnabled = !anyOn;
+    sid.musicEnabled = !anyOn;
+    btnAudio.textContent = `SID SOUND: ${sid.sfxEnabled ? "ON" : "OFF"}`;
+    btnMusic.textContent = `MUSIC: ${sid.musicEnabled ? "ON" : "OFF"}`;
+  }
+
+  btnAudio.addEventListener("click", () => {
+    sid.init();
+    sid.sfxEnabled = !sid.sfxEnabled;
+    btnAudio.textContent = `SID SOUND: ${sid.sfxEnabled ? "ON" : "OFF"}`;
+  });
+
+  btnMusic.addEventListener("click", () => {
+    sid.init();
+    sid.musicEnabled = !sid.musicEnabled;
+    btnMusic.textContent = `MUSIC: ${sid.musicEnabled ? "ON" : "OFF"}`;
+  });
+
+  btnCrt.addEventListener("click", () => {
+    screenWrap.classList.toggle("scanlines");
+    btnCrt.textContent = `CRT: ${screenWrap.classList.contains("scanlines") ? "ON" : "OFF"}`;
+  });
+
+  function readInput() {
+    let dx = 0, dy = 0, fire = false, start = false;
+
+    if (keys.ArrowLeft || keys.KeyA) dx -= 1;
+    if (keys.ArrowRight || keys.KeyD) dx += 1;
+    if (keys.ArrowUp || keys.KeyW) dy -= 1;
+    if (keys.ArrowDown || keys.KeyS) dy += 1;
+    if (keys.Space || keys.KeyZ || keys.KeyJ || keys.ControlLeft || keys.ControlRight) fire = true;
+    if (keys.Enter || keys.Space) start = true;
+
+    if (navigator.getGamepads) {
+      const pads = navigator.getGamepads();
+      for (let i = 0; i < pads.length; i++) {
+        const gp = pads[i];
+        if (!gp) continue;
+        if (gp.axes[0] < -0.35 || (gp.buttons[14] && gp.buttons[14].pressed)) dx -= 1;
+        if (gp.axes[0] >  0.35 || (gp.buttons[15] && gp.buttons[15].pressed)) dx += 1;
+        if (gp.axes[1] < -0.35 || (gp.buttons[12] && gp.buttons[12].pressed)) dy -= 1;
+        if (gp.axes[1] >  0.35 || (gp.buttons[13] && gp.buttons[13].pressed)) dy += 1;
+        if ((gp.buttons[0] && gp.buttons[0].pressed) || (gp.buttons[1] && gp.buttons[1].pressed)) {
+          fire = true;
+          start = true;
+        }
+        if (gp.buttons[9] && gp.buttons[9].pressed) start = true;
+      }
+    }
+
+    dx = Math.max(-1, Math.min(1, dx));
+    dy = Math.max(-1, Math.min(1, dy));
+    return { dx, dy, fire, start };
+  }
+
+  // =========================================================================
+  // 8. BOSS ATTACK PATTERNS & POWER-UP SPAWNING
+  // =========================================================================
+  function spawnEnemyBullet(props) {
+    if (state.enemyBullets.length >= 68) return;
+    state.enemyBullets.push({
+      kind: props.kind || "BAUBLE",
+      x: props.x,
+      y: props.y,
+      vx: props.vx || 0,
+      vy: props.vy || 1.6,
+      hp: props.hp || 1,
+      destructible: !!props.destructible,
+      timer: 0,
+      maxTimer: props.maxTimer || 999,
+      phaseArg: props.phaseArg || 0,
+      col: props.col || COL.RED
+    });
+  }
+
+  function spawnPowerup(x, y, forceType = -1) {
+    let kind = forceType;
+    if (kind < 0) {
+      const roll = Math.random();
+      if (roll < 0.25) kind = 1;
+      else if (roll < 0.50) kind = 2;
+      else if (roll < 0.72) kind = 3;
+      else if (roll < 0.90) kind = 4;
+      else kind = 5;
+    }
+    state.powerups.push({
+      x: Math.max(24, Math.min(SCREEN_W - 24, x)),
+      y,
+      vy: 0.95,
+      kind,
+      timer: 0
+    });
+  }
+
+  function fireBossAttack() {
+    const p = state.phase;
+    const step = state.attackStep++;
+    const px = state.px, py = state.py;
+
+    if (p === 1) {
+      const pattern = step % 4;
+      if (pattern === 0 || pattern === 2) {
+        const bx = TREE_CX + ((step % 3) - 1) * 44;
+        const by = 82 + (step % 2) * 12;
+        const ang = Math.atan2(py - by, px - bx);
+        spawnEnemyBullet({
+          kind: "BAUBLE", x: bx, y: by,
+          vx: Math.cos(ang) * 1.45, vy: Math.max(1.2, Math.sin(ang) * 1.45),
+          col: COL.RED
+        });
+        sid.sfxEnemyAttack("BAUBLE");
+      } else if (pattern === 1) {
+        const bx = TREE_CX + (step % 2 === 0 ? -36 : 36);
+        for (let i = -1; i <= 1; i++) {
+          spawnEnemyBullet({
+            kind: "LIGHT", x: bx, y: 78,
+            vx: i * 0.7, vy: 1.55,
+            col: i === 0 ? COL.YELLOW : COL.CYAN
+          });
+        }
+        sid.sfxEnemyAttack("TINSEL");
+      } else {
+        spawnEnemyBullet({
+          kind: "BRANCH",
+          x: TREE_CX + (Math.random() * 110 - 55),
+          y: 94,
+          vx: (Math.random() - 0.5) * 0.4,
+          vy: 1.3,
+          hp: 15,
+          destructible: true
+        });
+      }
+      state.attackTimer = 42;
+    } else if (p === 2) {
+      const pattern = step % 5;
+      if (pattern === 0) {
+        for (let i = -2; i <= 2; i++) {
+          spawnEnemyBullet({
+            kind: "BAUBLE", x: TREE_CX, y: 84,
+            vx: i * 0.72, vy: 1.85 - Math.abs(i) * 0.12,
+            col: (i % 2 === 0) ? COL.RED : COL.PURPLE
+          });
+        }
+        sid.sfxEnemyAttack("BAUBLE");
+      } else if (pattern === 1) {
+        const dir = (step % 2 === 0) ? 1 : -1;
+        for (let i = 0; i < 6; i++) {
+          spawnEnemyBullet({
+            kind: "TINSEL",
+            x: 68 + i * 36,
+            y: 72 + (i % 2) * 8,
+            vx: dir * 0.9,
+            vy: 1.55,
+            phaseArg: i * 0.8
+          });
+        }
+        sid.sfxEnemyAttack("TINSEL");
+      } else if (pattern === 2) {
+        const left = (step % 2 === 0);
+        spawnEnemyBullet({
+          kind: "CANDY",
+          x: left ? 60 : 260,
+          y: 52,
+          vx: left ? 1.7 : -1.7,
+          vy: 1.45,
+          hp: 24,
+          destructible: true
+        });
+        sid.sfxEnemyAttack("BAUBLE");
+      } else if (pattern === 3) {
+        spawnEnemyBullet({
+          kind: "FAIRY_BOMB",
+          x: TREE_CX + (Math.random() * 120 - 60),
+          y: 80,
+          vx: (Math.random() - 0.5) * 0.5,
+          vy: 1.5,
+          maxTimer: 52
+        });
+        sid.sfxEnemyAttack("TINSEL");
+      } else {
+        const gap = 1 + Math.floor(Math.random() * 5);
+        for (let i = 0; i < 7; i++) {
+          if (i === gap) continue;
+          spawnEnemyBullet({
+            kind: "BAUBLE",
+            x: 42 + i * 38,
+            y: 96,
+            vx: 0,
+            vy: 1.75
+          });
+        }
+      }
+      state.attackTimer = 34;
+    } else if (p === 3) {
+      const pattern = step % 5;
+      if (pattern === 0) {
+        const count = 9;
+        const offset = (step % 2) * 0.2;
+        for (let i = 0; i < count; i++) {
+          const ang = (Math.PI * 0.15) + (i / (count - 1)) * (Math.PI * 0.70) + offset;
+          spawnEnemyBullet({
+            kind: "STAR",
+            x: TREE_CX, y: TREE_TOP_Y + 4,
+            vx: Math.cos(ang) * 2.0,
+            vy: Math.sin(ang) * 2.0
+          });
+        }
+        sid.sfxEnemyAttack("STAR");
+      } else if (pattern === 1) {
+        for (let s = -1; s <= 1; s += 2) {
+          spawnEnemyBullet({
+            kind: "FLY_STAR",
+            x: TREE_CX + s * 14,
+            y: TREE_TOP_Y + 4,
+            vx: s * 0.55,
+            vy: 1.7,
+            phaseArg: s
+          });
+        }
+        sid.sfxEnemyAttack("STAR");
+      } else if (pattern === 2) {
+        for (let k = 0; k < 4; k++) {
+          const ang = state.spiralAngle + (k * Math.PI / 2);
+          spawnEnemyBullet({
+            kind: "BAUBLE",
+            x: TREE_CX, y: 66,
+            vx: Math.cos(ang) * 1.55,
+            vy: Math.abs(Math.sin(ang)) * 1.5 + 0.7,
+            col: COL.PURPLE
+          });
+        }
+        state.spiralAngle += 0.55;
+        sid.sfxEnemyAttack("BAUBLE");
+      } else if (pattern === 3) {
+        for (let s = -1; s <= 1; s += 2) {
+          spawnEnemyBullet({
+            kind: "ANGRY",
+            x: TREE_CX + s * 52,
+            y: 86,
+            vx: s * 0.5,
+            vy: 1.35,
+            hp: 18,
+            destructible: true
+          });
+        }
+        sid.sfxEnemyAttack("BAUBLE");
+      } else {
+        spawnEnemyBullet({ kind: "CANDY", x: 70, y: 50, vx: 1.6, vy: 1.6, hp: 22, destructible: true });
+        spawnEnemyBullet({ kind: "CANDY", x: 250, y: 50, vx: -1.6, vy: 1.6, hp: 22, destructible: true });
+        sid.sfxEnemyAttack("STAR");
+      }
+      state.attackTimer = 28;
+    } else {
+      const pattern = step % 5;
+      if (pattern === 0) {
+        for (let i = -3; i <= 3; i++) {
+          if (i === 0) continue;
+          const ang = Math.PI * 0.5 + i * 0.24;
+          spawnEnemyBullet({
+            kind: "STAR",
+            x: TREE_CX, y: TREE_TOP_Y + 4,
+            vx: Math.cos(ang) * 2.25,
+            vy: Math.sin(ang) * 2.25
+          });
+        }
+        sid.sfxEnemyAttack("STAR");
+      } else if (pattern === 1) {
+        const dir = (step % 2 === 0) ? 1 : -1;
+        for (let i = 0; i < 5; i++) {
+          spawnEnemyBullet({
+            kind: "TINSEL",
+            x: 56 + i * 52,
+            y: 78,
+            vx: dir * 1.15,
+            vy: 1.75,
+            phaseArg: i
+          });
+        }
+        spawnEnemyBullet({
+          kind: "FAIRY_BOMB",
+          x: px,
+          y: 76,
+          vx: 0,
+          vy: 1.75,
+          maxTimer: 44
+        });
+        sid.sfxEnemyAttack("TINSEL");
+      } else if (pattern === 2) {
+        for (let k = 0; k < 5; k++) {
+          const ang = state.spiralAngle + (k * Math.PI * 2 / 5);
+          spawnEnemyBullet({
+            kind: "BAUBLE",
+            x: TREE_CX, y: 60,
+            vx: Math.cos(ang) * 1.65,
+            vy: Math.abs(Math.sin(ang)) * 1.55 + 0.85,
+            col: (k % 2 === 0) ? COL.RED : COL.PURPLE
+          });
+        }
+        state.spiralAngle += 0.65;
+        spawnEnemyBullet({
+          kind: "ANGRY", x: TREE_CX, y: 92, vx: 0, vy: 1.5, hp: 16, destructible: true
+        });
+        sid.sfxEnemyAttack("BAUBLE");
+      } else if (pattern === 3) {
+        spawnEnemyBullet({ kind: "CANDY", x: 50, y: 46, vx: 1.9, vy: 1.7, hp: 20, destructible: true });
+        spawnEnemyBullet({ kind: "CANDY", x: 270, y: 46, vx: -1.9, vy: 1.7, hp: 20, destructible: true });
+        spawnEnemyBullet({ kind: "FLY_STAR", x: TREE_CX, y: TREE_TOP_Y + 6, vx: 0, vy: 1.9, phaseArg: 1 });
+        sid.sfxEnemyAttack("STAR");
+      } else {
+        const ang = Math.atan2(py - TREE_TOP_Y, px - TREE_CX);
+        for (let i = -1; i <= 1; i++) {
+          spawnEnemyBullet({
+            kind: "STAR",
+            x: TREE_CX, y: TREE_TOP_Y + 4,
+            vx: Math.cos(ang + i * 0.25) * 2.3,
+            vy: Math.sin(ang + i * 0.25) * 2.3
+          });
+        }
+        sid.sfxEnemyAttack("STAR");
+      }
+      state.attackTimer = 22;
+    }
+  }
+
+  // =========================================================================
+  // 9. PLAYER SHOOTING & COLLISION / UPDATE LOOP (50Hz PAL SIMULATION)
+  // =========================================================================
+  function firePlayerWeapon() {
+    const w = state.weapon;
+    const x = state.px;
+    const y = state.py - 9;
+
+    if (state.playerShots.length >= 24) return;
+
+    if (w === 0) {
+      state.playerShots.push({ x, y, vx: 0, vy: -4.6, dmg: 11, kind: 0 });
+      state.fireCooldown = 9;
+    } else if (w === 1) {
+      state.playerShots.push({ x: x - 4, y, vx: 0, vy: -4.8, dmg: 9, kind: 1 });
+      state.playerShots.push({ x: x + 4, y, vx: 0, vy: -4.8, dmg: 9, kind: 1 });
+      state.fireCooldown = 9;
+    } else if (w === 2) {
+      state.playerShots.push({ x, y, vx: 0, vy: -4.9, dmg: 8, kind: 2 });
+      state.playerShots.push({ x: x - 3, y, vx: -0.85, vy: -4.75, dmg: 8, kind: 2 });
+      state.playerShots.push({ x: x + 3, y, vx: +0.85, vy: -4.75, dmg: 8, kind: 2 });
+      state.fireCooldown = 9;
+    } else if (w === 3) {
+      state.playerShots.push({ x, y, vx: 0, vy: -4.3, dmg: 16, kind: 3 });
+      state.fireCooldown = 11;
+    } else if (w === 4) {
+      state.playerShots.push({ x, y, vx: 0, vy: -5.4, dmg: 26, kind: 4 });
+      state.playerShots.push({ x: x - 5, y: y + 2, vx: -0.35, vy: -5.3, dmg: 12, kind: 2 });
+      state.playerShots.push({ x: x + 5, y: y + 2, vx: +0.35, vy: -5.3, dmg: 12, kind: 2 });
+      state.fireCooldown = 7;
+    }
+    sid.sfxShoot(w);
+  }
+
+  function damageBoss(amount, hitX, hitY, isCrit = false) {
+    if (state.screen !== "PLAYING") return;
+    state.bossHP = Math.max(0, state.bossHP - amount);
+    state.treeShake = Math.max(state.treeShake, isCrit ? 6 : 3);
+    state.treeFlash = isCrit ? 4 : 2;
+    state.score += isCrit ? 25 : 10;
+    sid.sfxBossHit();
+
+    const hpPct = state.bossHP / MAX_BOSS_HP;
+    let newPhase = 1;
+    if (hpPct <= 0.12) newPhase = 4;
+    else if (hpPct <= 0.34) newPhase = 3;
+    else if (hpPct <= 0.67) newPhase = 2;
+
+    if (newPhase > state.phase) {
+      state.phase = newPhase;
+      state.bannerText = PHASE_NAMES[newPhase];
+      state.bannerTimer = 135;
+      state.score += 500;
+      flashBorder(COL.YELLOW, 12);
+      sid.sfxPhaseChange();
+      spawnPowerup(TREE_CX, 85, newPhase === 4 ? 4 : -1);
+    }
+
+    if (state.bossHP <= 0) {
+      state.screen = "BOSS_EXPLODING";
+      state.bossDeathTimer = 165;
+      state.enemyBullets.length = 0;
+      state.playerShots.length = 0;
+      state.powerups.length = 0;
+      const victoryBonus = 3000 + state.lives * 1000;
+      state.score += victoryBonus;
+      saveHighScore(state.score);
+      sid.sfxExplosion(true);
+      flashBorder(COL.WHITE, 14);
+    }
+  }
+
+  function damagePlayer() {
+    if (state.invulnTimer > 0 || state.screen !== "PLAYING") return;
+	if(infinite) return;    
+	state.lives--;
+    state.hitAnimTimer = 28;
+    state.invulnTimer = 110;
+    addExplosion(state.px, state.py, true);
+    flashBorder(COL.RED, 14);
+    sid.sfxPlayerDamage();
+
+    if (state.weapon === 4) {
+      state.weapon = Math.max(0, state.prevWeapon - 1);
+      state.goldTimer = 0;
+    } else if (state.weapon > 0) {
+      state.weapon--;
+    }
+
+    // Clear nearby enemy bullets safely (called after bullet loop finishes)
+    state.enemyBullets = state.enemyBullets.filter(b => {
+      const dx = b.x - state.px, dy = b.y - state.py;
+      return (dx * dx + dy * dy) > (54 * 54);
+    });
+
+    if (state.lives <= 0) {
+      state.screen = "GAME_OVER";
+      state.bossDeathTimer = 45;
+      saveHighScore(state.score);
+      sid.setMode("GAMEOVER");
+    }
+  }
+
+  function updateSnow() {
+    for (let i = 0; i < state.snow.length; i++) {
+      const s = state.snow[i];
+      s.y += s.spd;
+      s.x += Math.sin(state.tick * 0.04 + s.sway) * 0.25;
+      if (s.y >= SCREEN_H) {
+        s.y = 0;
+        s.x = Math.random() * SCREEN_W;
+      }
+      if (s.x < 0) s.x += SCREEN_W;
+      if (s.x >= SCREEN_W) s.x -= SCREEN_W;
+    }
+  }
+
+  function update50Hz() {
+    state.tick++;
+    updateSnow();
+    if (borderFlashTimer > 0) borderFlashTimer--;
+
+    const inp = readInput();
+
+    if (state.screen === "TITLE") {
+      if (justPressedStart || justPressedFire || inp.start) {
+        justPressedFire = false;
+        justPressedStart = false;
+        startNewGame();
+      }
+      sid.update50Hz(1);
+      return;
+    }
+
+    if (state.screen === "VICTORY" || state.screen === "GAME_OVER") {
+      if (state.bossDeathTimer > 0) state.bossDeathTimer--;
+      else if (justPressedStart || justPressedFire) {
+        justPressedFire = false;
+        justPressedStart = false;
+        startNewGame();
+      }
+      justPressedFire = false;
+      justPressedStart = false;
+      sid.update50Hz(state.phase);
+      return;
+    }
+
+    if (paused) {
+      justPressedFire = false;
+      justPressedStart = false;
+      return;
+    }
+
+    if (state.screen === "BOSS_EXPLODING") {
+      state.bossDeathTimer--;
+      state.treeShake = 4;
+      if (state.bossDeathTimer % 6 === 0) {
+        const ex = TREE_CX + (Math.random() * 140 - 70);
+        const ey = 28 + Math.random() * 88;
+        addExplosion(ex, ey, state.bossDeathTimer % 18 === 0);
+        flashBorder((state.bossDeathTimer % 12 === 0) ? COL.YELLOW : COL.RED, 4);
+        if (state.bossDeathTimer % 18 === 0) sid.sfxExplosion(true);
+      }
+      for (let i = state.explosions.length - 1; i >= 0; i--) {
+        const e = state.explosions[i];
+        e.timer++;
+        if (e.timer % 4 === 0) e.frame++;
+        if (e.frame >= 4) state.explosions.splice(i, 1);
+      }
+      if (state.bossDeathTimer <= 0) {
+        state.screen = "VICTORY";
+        state.bossDeathTimer = 45;
+        sid.setMode("VICTORY");
+      }
+      sid.update50Hz(4);
+      return;
+    }
+
+    // ---- PLAYING STATE ----
+    justPressedFire = false;
+    justPressedStart = false;
+
+    if (state.bannerTimer > 0) state.bannerTimer--;
+    if (state.treeShake > 0) state.treeShake--;
+    if (state.treeFlash > 0) state.treeFlash--;
+    if (state.invulnTimer > 0) state.invulnTimer--;
+    if (state.hitAnimTimer > 0) state.hitAnimTimer--;
+
+    if (state.weapon === 4) {
+      state.goldTimer--;
+      if (state.goldTimer <= 0) {
+        state.weapon = state.prevWeapon;
+      }
+    }
+
+    let mvx = inp.dx, mvy = inp.dy;
+    if (mvx !== 0 && mvy !== 0) {
+      mvx *= 0.7071;
+      mvy *= 0.7071;
+    }
+    const SPD = 2.45;
+    state.px = Math.max(12, Math.min(SCREEN_W - 12, state.px + mvx * SPD));
+    state.py = Math.max(114, Math.min(SCREEN_H - 12, state.py + mvy * SPD));
+
+    if (state.fireCooldown > 0) state.fireCooldown--;
+    if (inp.fire && state.fireCooldown <= 0) {
+      firePlayerWeapon();
+    }
+
+    state.attackTimer--;
+    if (state.attackTimer <= 0) {
+      fireBossAttack();
+    }
+
+    state.powerupTimer--;
+    if (state.powerupTimer <= 0) {
+      spawnPowerup(TREE_CX + (Math.random() * 140 - 70), 82);
+      state.powerupTimer = 390 + Math.floor(Math.random() * 140);
+    }
+
+    // Update Player Shots
+    for (let i = state.playerShots.length - 1; i >= 0; i--) {
+      if (state.screen !== "PLAYING") break;
+      const s = state.playerShots[i];
+      if (!s) continue;
+      s.x += s.vx;
+      s.y += s.vy;
+      if (s.y < 16 || s.x < 0 || s.x >= SCREEN_W) {
+        state.playerShots.splice(i, 1);
+        continue;
+      }
+
+      let consumed = false;
+      for (let j = state.enemyBullets.length - 1; j >= 0; j--) {
+        const b = state.enemyBullets[j];
+        if (!b.destructible) continue;
+        if (Math.abs(s.x - b.x) < 9 && Math.abs(s.y - b.y) < 9) {
+          b.hp -= s.dmg;
+          if (s.kind !== 4) consumed = true;
+          if (b.hp <= 0) {
+            addExplosion(b.x, b.y, false);
+            sid.sfxExplosion(false);
+            state.score += (b.kind === "CANDY") ? 150 : 75;
+            state.enemyBullets.splice(j, 1);
+          }
+          break;
+        }
+      }
+      if (consumed) {
+        if (s.kind === 3) triggerExplosiveBlast(s.x, s.y);
+        if (state.screen !== "PLAYING") break;
+        state.playerShots.splice(i, 1);
+        continue;
+      }
+
+      const hitPart = hitTestTree(s.x, s.y);
+      if (hitPart) {
+        const crit = (hitPart === "STAR");
+        const dmg = crit ? s.dmg * 2 : s.dmg;
+        damageBoss(dmg, s.x, s.y, crit);
+        addExplosion(s.x, s.y, crit || s.kind === 3);
+        if (s.kind === 3) {
+          triggerExplosiveBlast(s.x, s.y);
+        }
+        if (state.screen !== "PLAYING") break;
+        state.playerShots.splice(i, 1);
+      }
+    }
+
+    // Update Enemy Bullets & Hazards (defer damagePlayer until after loop!)
+    let playerHitThisFrame = false;
+    for (let i = state.enemyBullets.length - 1; i >= 0; i--) {
+      const b = state.enemyBullets[i];
+      b.timer++;
+
+      if (b.kind === "CANDY") {
+        if (b.x < 10 && b.vx < 0) b.vx = -b.vx;
+        if (b.x > SCREEN_W - 10 && b.vx > 0) b.vx = -b.vx;
+      } else if (b.kind === "TINSEL") {
+        b.x += Math.sin(b.timer * 0.14 + b.phaseArg) * 0.85;
+      } else if (b.kind === "FLY_STAR") {
+        b.x += Math.sin(b.timer * 0.12) * 1.65 * b.phaseArg;
+      } else if (b.kind === "ANGRY") {
+        if (b.timer < 70) {
+          const dx = state.px - b.x;
+          b.vx += Math.sign(dx) * 0.045;
+          b.vx = Math.max(-1.6, Math.min(1.6, b.vx));
+        }
+      } else if (b.kind === "FAIRY_BOMB") {
+        if (b.timer >= b.maxTimer || b.y >= 158) {
+          addExplosion(b.x, b.y, false);
+          sid.sfxExplosion(false);
+          const dirs = [[-1.3, 1.3], [1.3, 1.3], [-1.4, -0.7], [1.4, -0.7]];
+          for (let d = 0; d < dirs.length; d++) {
+            spawnEnemyBullet({
+              kind: "LIGHT",
+              x: b.x, y: b.y,
+              vx: dirs[d][0], vy: dirs[d][1],
+              col: (d % 2 === 0) ? COL.YELLOW : COL.CYAN
+            });
+          }
+          state.enemyBullets.splice(i, 1);
+          continue;
+        }
+      }
+
+      b.x += b.vx;
+      b.y += b.vy;
+
+      if (b.y > SCREEN_H + 8 || b.y < 14 || b.x < -12 || b.x > SCREEN_W + 12) {
+        state.enemyBullets.splice(i, 1);
+        continue;
+      }
+
+      if (!playerHitThisFrame && state.invulnTimer <= 0 &&
+          Math.abs(b.x - state.px) < 6 && Math.abs(b.y - state.py) < 7) {
+        state.enemyBullets.splice(i, 1);
+        playerHitThisFrame = true;
+      }
+    }
+
+    if (playerHitThisFrame) {
+      damagePlayer();
+    }
+
+    // Update Power-ups
+    for (let i = state.powerups.length - 1; i >= 0; i--) {
+      const p = state.powerups[i];
+      p.timer++;
+      p.y += p.vy;
+      if (p.y > SCREEN_H + 8) {
+        state.powerups.splice(i, 1);
+        continue;
+      }
+      if (Math.abs(p.x - state.px) < 11 && Math.abs(p.y - state.py) < 11) {
+        sid.sfxPowerup();
+        state.score += 200;
+        if (p.kind >= 1 && p.kind <= 3) {
+          if (state.weapon === 4) {
+            state.prevWeapon = Math.max(state.prevWeapon, p.kind);
+          } else {
+            state.weapon = p.kind;
+            state.prevWeapon = p.kind;
+          }
+        } else if (p.kind === 4) {
+          if (state.weapon !== 4) state.prevWeapon = state.weapon;
+          state.weapon = 4;
+          state.goldTimer = 450;
+        } else if (p.kind === 5) {
+          if (state.lives < 5) state.lives++;
+          else state.score += 500;
+        }
+        state.powerups.splice(i, 1);
+      }
+    }
+
+    // Update Explosions
+    for (let i = state.explosions.length - 1; i >= 0; i--) {
+      const e = state.explosions[i];
+      e.timer++;
+      if (e.timer % 3 === 0) e.frame++;
+      if (e.frame >= 4) state.explosions.splice(i, 1);
+    }
+
+    sid.update50Hz(state.phase);
+  }
+
+  function triggerExplosiveBlast(x, y) {
+    addExplosion(x, y, true);
+    sid.sfxExplosion(false);
+    if (hitTestTree(x, y - 6)) {
+      damageBoss(10, x, y, false);
+    }
+    for (let j = state.enemyBullets.length - 1; j >= 0; j--) {
+      const b = state.enemyBullets[j];
+      const dx = b.x - x, dy = b.y - y;
+      if (dx * dx + dy * dy <= 24 * 24) {
+        if (b.destructible) state.score += 50;
+        state.enemyBullets.splice(j, 1);
+      }
+    }
+  }
+
+  // =========================================================================
+  // 10. RENDERING (320x200 + 24px BORDER)
+  // =========================================================================
+  function renderSnow() {
+    for (let i = 0; i < state.snow.length; i++) {
+      const s = state.snow[i];
+      pset(s.x, s.y, s.col);
+    }
+  }
+
+  function renderHUD() {
+    fillRect(0, 0, SCREEN_W, 18, COL.BLACK);
+    drawHLine(0, SCREEN_W - 1, 18, COL.DGREY);
+
+    const scStr = String(state.score).padStart(6, "0");
+    const hiStr = String(Math.max(state.score, highScore)).padStart(6, "0");
+    drawText(4, 1, `SCR:${scStr}`, COL.WHITE);
+    drawText(104, 1, `HI:${hiStr}`, COL.CYAN);
+    drawText(208, 1, "LIVES:", COL.LGREEN);
+    for (let l = 0; l < Math.min(5, Math.max(0, state.lives)); l++) {
+      drawSprite(SPR_LIFE, 260 + l * 10, 4);
+    }
+
+    drawText(4, 10, "TREE:", COL.RED);
+    const barX = 46, barY = 10, barW = 148, barH = 6;
+    fillRect(barX - 1, barY - 1, barW + 2, barH + 2, COL.GREY);
+    fillRect(barX, barY, barW, barH, COL.BLACK);
+    const fillW = Math.round((state.bossHP / MAX_BOSS_HP) * barW);
+    if (fillW > 0) {
+      const barCol = state.phase === 4 ? ((state.tick % 6 < 3) ? COL.RED : COL.YELLOW) :
+                     state.phase === 3 ? COL.ORANGE :
+                     state.phase === 2 ? COL.YELLOW : COL.LGREEN;
+      fillRect(barX, barY, fillW, barH, barCol);
+    }
+
+    const wCol = state.weapon === 4 ? ((state.tick % 6 < 3) ? COL.YELLOW : COL.WHITE) :
+                 state.weapon === 3 ? COL.ORANGE :
+                 state.weapon === 2 ? COL.YELLOW :
+                 state.weapon === 1 ? COL.LGREEN : COL.CYAN;
+    const wLabel = state.weapon === 4
+      ? `WPN:GOLD ${Math.ceil(state.goldTimer / 50)}`
+      : `WPN:${WPN_NAMES[state.weapon]}`;
+    drawText(208, 10, wLabel, wCol);
+  }
+
+  function renderTitleScreen() {
+    clearFrame(COL.BLACK, COL.BLUE);
+    drawRasterBorder(state.tick);
+    renderSnow();
+
+    drawChristmasTree(state.tick, 3, 0, 0, (state.tick % 24) < 12);
+
+    fillRect(16, 4, 288, 22, COL.BLACK);
+    drawHLine(16, 303, 4, COL.RED);
+    drawHLine(16, 303, 25, COL.GREEN);
+    drawCenteredText(8, "CHRISTMAS TREE OF DOOM", (state.tick % 16 < 8) ? COL.YELLOW : COL.WHITE, COL.RED);
+    drawCenteredText(17, "A CHRISTMAS CHAOS 2026 PRODUCTION", COL.CYAN);
+
+    fillRect(12, 126, 296, 68, COL.BLACK);
+    drawHLine(12, 307, 126, COL.RED);
+    drawHLine(12, 307, 193, COL.GREEN);
+
+    drawCenteredText(131, `HIGH SCORE: ${String(highScore).padStart(6, "0")}`, COL.LGREEN);
+    drawCenteredText(143, "CONTROLS: ARROWS/WASD + SPACE", COL.LGREY);
+    drawCenteredText(153, "JOYSTICK / GAMEPAD SUPPORTED", COL.LGREY);
+    drawCenteredText(165, "DECK THE HALLS. DODGE THE BAUBLES.", COL.ORANGE);
+
+    if (Math.floor(state.tick / 18) % 2 === 0) {
+      drawCenteredText(180, "PRESS FIRE OR ENTER TO START!", COL.YELLOW, COL.RED);
+    }
+  }
+
+  function renderGameplay() {
+    let br = COL.DGREY;
+    if (state.phase === 3) br = COL.BLUE;
+    if (state.phase === 4) br = (state.tick % 12 < 6) ? COL.RED : COL.PURPLE;
+    if (borderFlashTimer > 0) br = borderFlashColor;
+
+    clearFrame(COL.BLACK, br);
+    if (state.screen === "BOSS_EXPLODING" && (state.bossDeathTimer % 8 < 4)) {
+      drawRasterBorder(state.tick * 3);
+    }
+
+    renderSnow();
+
+    if (state.screen !== "BOSS_EXPLODING" || state.bossDeathTimer > 18) {
+      const shakeX = state.treeShake > 0
+        ? ((state.tick % 2 === 0 ? 1 : -1) * Math.min(3, state.treeShake))
+        : (state.phase === 4 ? ((state.tick % 4 < 2) ? 1 : -1) : 0);
+      drawChristmasTree(
+        state.tick,
+        state.phase,
+        shakeX,
+        state.treeFlash,
+        (state.tick % 20) < 10
+      );
+    }
+
+    const pLabels = ["", "D", "T", "E", "G", "+"];
+    for (let i = 0; i < state.powerups.length; i++) {
+      const p = state.powerups[i];
+      drawSprite(SPR_POWERUP_BOX, p.x, p.y);
+      const c = (p.timer % 8 < 4) ? COL.YELLOW : COL.WHITE;
+      drawChar((p.x - 4) | 0, (p.y - 3) | 0, pLabels[p.kind] || "*", c);
+    }
+
+    for (let i = 0; i < state.playerShots.length; i++) {
+      const s = state.playerShots[i];
+      const spr = s.kind === 4 ? SPR_SHOT_GOLD :
+                  s.kind === 3 ? SPR_SHOT_EXP :
+                  s.kind === 2 ? SPR_SHOT_TRI :
+                  s.kind === 1 ? SPR_SHOT_DBL : SPR_SHOT_STD;
+      drawSprite(spr, s.x, s.y);
+    }
+
+    for (let i = 0; i < state.enemyBullets.length; i++) {
+      const b = state.enemyBullets[i];
+      if (b.kind === "BAUBLE") {
+        drawSprite(b.col === COL.PURPLE ? SPR_BAUBLE_PURP : SPR_BAUBLE_RED, b.x, b.y);
+      } else if (b.kind === "ANGRY") {
+        drawSprite(SPR_BAUBLE_ANGRY, b.x, b.y);
+      } else if (b.kind === "CANDY") {
+        drawSprite(SPR_CANDY_CANE[(b.timer >> 2) & 1], b.x, b.y, -1, b.vx < 0);
+      } else if (b.kind === "STAR" || b.kind === "FLY_STAR") {
+        drawSprite(SPR_STAR_PROJ[(b.timer >> 2) & 1], b.x, b.y);
+      } else if (b.kind === "BRANCH") {
+        drawSprite(SPR_BRANCH, b.x, b.y);
+      } else if (b.kind === "FAIRY_BOMB") {
+        const flash = (b.timer > b.maxTimer - 16) && (b.timer % 4 < 2);
+        drawSprite(SPR_FAIRY_STRING, b.x, b.y, flash ? COL.WHITE : -1);
+      } else if (b.kind === "TINSEL") {
+        const c = (b.timer % 6 < 3) ? COL.CYAN : COL.WHITE;
+        fillRect(b.x - 3, b.y - 1, 7, 3, c);
+        pset(b.x, b.y, COL.LBLUE);
+      } else {
+        const c = (b.timer % 6 < 3) ? b.col : COL.WHITE;
+        fillRect(b.x - 1, b.y - 1, 3, 3, c);
+      }
+    }
+
+    if (state.screen === "PLAYING") {
+      const blinkSkip = state.invulnTimer > 0 && (state.invulnTimer % 6 < 3);
+      if (!blinkSkip) {
+        const frame = (state.tick >> 3) & 1;
+        const flashCol = (state.hitAnimTimer > 0 && state.hitAnimTimer % 4 < 2) ? COL.WHITE : -1;
+        drawSprite(SPR_ELF[frame], state.px, state.py, flashCol);
+      }
+    }
+
+    for (let i = 0; i < state.explosions.length; i++) {
+      const e = state.explosions[i];
+      drawSprite(SPR_EXPLOSION[Math.min(3, e.frame)], e.x, e.y);
+    }
+
+    renderHUD();
+
+    if (state.bannerTimer > 0 && state.screen === "PLAYING") {
+      const flash = (state.bannerTimer % 10 < 5) ? COL.YELLOW : COL.WHITE;
+      fillRect(20, 96, 280, 14, COL.BLACK);
+      drawHLine(20, 299, 96, COL.RED);
+      drawHLine(20, 299, 109, COL.GREEN);
+      drawCenteredText(99, state.bannerText, flash, COL.RED);
+    }
+
+    if (paused) {
+      fillRect(104, 94, 112, 18, COL.BLACK);
+      drawCenteredText(99, "PAUSED", COL.YELLOW, COL.RED);
+    }
+  }
+
+  function renderEndScreen(isVictory) {
+    clearFrame(COL.BLACK, isVictory ? COL.GREEN : COL.RED);
+    if (isVictory) drawRasterBorder(state.tick);
+    renderSnow();
+
+    if (isVictory) {
+      drawCenteredText(36, "CHRISTMAS SAVED!", (state.tick % 14 < 7) ? COL.YELLOW : COL.WHITE, COL.GREEN);
+      drawCenteredText(56, "THE EVIL TREE IS ASHES!", COL.LGREEN);
+      drawSprite(SPR_ELF[0], 160, 84);
+      drawCenteredText(108, `FINAL SCORE: ${String(state.score).padStart(6, "0")}`, COL.CYAN);
+      drawCenteredText(120, `HIGH SCORE:  ${String(highScore).padStart(6, "0")}`, COL.YELLOW);
+      drawCenteredText(140, "SANTA CAN DELIVER AGAIN!", COL.WHITE);
+    } else {
+      drawCenteredText(44, "GAME OVER", COL.RED, COL.DGREY);
+      drawChristmasTree(state.tick, 4, 0, 0, true);
+      fillRect(44, 118, 232, 62, COL.BLACK);
+      drawHLine(44, 275, 118, COL.RED);
+      drawCenteredText(126, "THE TREE DESTROYED XMAS!", COL.LRED);
+      drawCenteredText(140, `FINAL SCORE: ${String(state.score).padStart(6, "0")}`, COL.WHITE);
+      drawCenteredText(152, `HIGH SCORE:  ${String(highScore).padStart(6, "0")}`, COL.YELLOW);
+    }
+
+    if (state.bossDeathTimer <= 0 && Math.floor(state.tick / 18) % 2 === 0) {
+      drawCenteredText(172, "PRESS FIRE OR ENTER TO RETRY", COL.YELLOW, COL.BLACK);
+    }
+  }
+
+  function render() {
+    if (state.screen === "TITLE") renderTitleScreen();
+    else if (state.screen === "VICTORY") renderEndScreen(true);
+    else if (state.screen === "GAME_OVER") renderEndScreen(false);
+    else renderGameplay();
+
+    ctx.putImageData(imgData, 0, 0);
+  }
+
+  // =========================================================================
+  // 11. FIXED 50Hz PAL GAME LOOP
+  // =========================================================================
+  const PAL_STEP_MS = 1000 / 50;
+  let lastTime = performance.now();
+  let accum = 0;
+
+  function frame(now) {
+    let dt = now - lastTime;
+    lastTime = now;
+    if (dt > 100) dt = 100;
+    accum += dt;
+
+    while (accum >= PAL_STEP_MS) {
+      update50Hz();
+      accum -= PAL_STEP_MS;
+    }
+
+    render();
+    requestAnimationFrame(frame);
+  }
+
+  sid.setMode("TITLE");
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

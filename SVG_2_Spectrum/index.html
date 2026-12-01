@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>SVG → ZX Spectrum</title>
+<style>
+  body { font: 14px sans-serif; background: #222; color: #eee; padding: 20px; }
+  canvas { image-rendering: pixelated; display: block; margin: 12px 0;
+           width: 768px; height: 576px; background: #fff; }
+  a { color: #8cf; margin-right: 16px; }
+</style>
+</head>
+<body>
+<input type="file" id="file" accept=".svg,image/svg+xml">
+&nbsp; gamma <input type="range" id="gamma" min="0.5" max="2" step="0.05" value="1">
+<canvas id="preview" width="256" height="192"></canvas>
+<a id="scr" download="picture.scr">Download .scr (raw screen)</a>
+<a id="tap" download="picture.tap">Download .tap (LOAD "" SCREEN$)</a>
+
+<script>
+const W = 192, H = 191;       // keeps ~450:447 aspect on square-ish Spectrum pixels
+const XOFF = 32;              // centre 192px image in the 256px screen (4 char cells)
+
+const fileEl  = document.getElementById('file');
+const gammaEl = document.getElementById('gamma');
+const preview = document.getElementById('preview');
+const pctx    = preview.getContext('2d');
+
+let gray = null;              // Float32Array W*192, 0..255
+
+fileEl.onchange = async () => {
+  const text = await fileEl.files[0].text();
+  const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas');
+    c.width = W; c.height = 192;
+    const x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0, 0, W, 192);
+    x.drawImage(img, 0, 0, W, H);
+    const d = x.getImageData(0, 0, W, 192).data;
+    gray = new Float32Array(W * 192);
+    for (let i = 0; i < gray.length; i++)
+      gray[i] = 0.299 * d[i*4] + 0.587 * d[i*4+1] + 0.114 * d[i*4+2];
+    URL.revokeObjectURL(url);
+    process();
+  };
+  img.src = url;
+};
+gammaEl.oninput = process;
+
+function process() {
+  if (!gray) return;
+  const g = +gammaEl.value;
+  const buf = Float32Array.from(gray, v => 255 * Math.pow(v / 255, g));
+  const bm = new Uint8Array(256 * 192);          // 1 = ink (black)
+
+  // Atkinson dithering – crisp, good for line-art-ish images
+  for (let y = 0; y < 192; y++) {
+    for (let x = 0; x < W; x++) {
+      const old = buf[y * W + x];
+      const nw  = old < 128 ? 0 : 255;
+      const err = (old - nw) / 8;
+      if (nw === 0) bm[y * 256 + XOFF + x] = 1;
+      for (const [dx, dy] of [[1,0],[2,0],[-1,1],[0,1],[1,1],[0,2]]) {
+        const xx = x + dx, yy = y + dy;
+        if (xx >= 0 && xx < W && yy < 192) buf[yy * W + xx] += err;
+      }
+    }
+  }
+
+  // preview
+  const id = pctx.createImageData(256, 192);
+  for (let i = 0; i < bm.length; i++) {
+    const v = bm[i] ? 0 : 255;
+    id.data[i*4] = id.data[i*4+1] = id.data[i*4+2] = v;
+    id.data[i*4+3] = 255;
+  }
+  pctx.putImageData(id, 0, 0);
+
+  // pack into Spectrum screen memory layout
+  const scr = new Uint8Array(6912);
+  scr.fill(0x38, 6144);                          // attrs: paper 7 (white), ink 0 (black)
+  for (let y = 0; y < 192; y++) {
+    const row = ((y & 0xC0) << 5) | ((y & 0x07) << 8) | ((y & 0x38) << 2);
+    for (let x = 0; x < 256; x++)
+      if (bm[y * 256 + x]) scr[row + (x >> 3)] |= 0x80 >> (x & 7);
+  }
+
+  link('scr', scr);
+  link('tap', makeTap(scr, 'picture'));
+}
+
+function link(id, bytes) {
+  document.getElementById(id).href =
+    URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+}
+
+/* ---- TAP file: header block + data block, loadable with LOAD "" SCREEN$ ---- */
+function tapBlock(flag, data) {
+  const out = new Uint8Array(data.length + 4);
+  const len = data.length + 2;
+  out[0] = len & 255; out[1] = len >> 8; out[2] = flag;
+  out.set(data, 3);
+  let c = flag; for (const b of data) c ^= b;
+  out[out.length - 1] = c;
+  return out;
+}
+function makeTap(scr, name) {
+  const h = new Uint8Array(17);
+  h[0] = 3;                                       // type 3 = CODE
+  for (let i = 0; i < 10; i++) h[1 + i] = name.charCodeAt(i) || 32;
+  h[11] = 6912 & 255; h[12] = 6912 >> 8;          // length
+  h[13] = 0;          h[14] = 64;                 // start address 16384
+  h[15] = 0;          h[16] = 128;                // param 2 (32768)
+  const a = tapBlock(0x00, h), b = tapBlock(0xFF, scr);
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a); out.set(b, a.length);
+  return out;
+}
+</script>
+</body>
+</html>

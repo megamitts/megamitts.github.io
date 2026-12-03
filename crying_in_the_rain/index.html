@@ -1,0 +1,1179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Late Rain — Isometric Voxel &amp; Splat Study</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #070a12;
+      font-family: "Courier New", Courier, monospace;
+      color: #c8cfdd;
+      user-select: none;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+
+    /* Subtle indie-adventure HUD */
+    #hud {
+      position: fixed;
+      left: 20px;
+      bottom: 18px;
+      z-index: 10;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 360px;
+    }
+    .title-card {
+      background: rgba(9, 13, 24, 0.72);
+      border: 1px solid rgba(212, 168, 96, 0.25);
+      padding: 10px 14px;
+      backdrop-filter: blur(2px);
+    }
+    .title-card h1 {
+      font-size: 13px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #e8c27a;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+    .title-card p {
+      font-size: 11px;
+      line-height: 1.45;
+      color: #9aa6be;
+    }
+
+    #controls {
+      position: fixed;
+      right: 20px;
+      bottom: 18px;
+      z-index: 10;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      justify-content: flex-end;
+    }
+    .btn {
+      pointer-events: auto;
+      background: rgba(9, 13, 24, 0.78);
+      border: 1px solid rgba(154, 166, 190, 0.28);
+      color: #b7c2d6;
+      font-family: inherit;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      padding: 6px 10px;
+      cursor: pointer;
+      transition: border-color 0.2s, color 0.2s, background 0.2s;
+    }
+    .btn:hover {
+      border-color: rgba(232, 194, 122, 0.65);
+      color: #f0d7a0;
+    }
+    .btn.active {
+      border-color: rgba(232, 194, 122, 0.75);
+      color: #f3d28e;
+      background: rgba(34, 28, 22, 0.78);
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div id="hud">
+    <div class="title-card">
+      <h1>03:14 AM &mdash; South Park Walk</h1>
+      <p>The rain keeps falling over empty flagstones. Somewhere, everyone else is asleep.</p>
+    </div>
+  </div>
+
+  <div id="controls">
+    <button class="btn active" id="btn-splats">Splats: ON</button>
+    <button class="btn active" id="btn-dither">Dither: ON</button>
+    <button class="btn" id="btn-sound">Rain Audio: OFF</button>
+    <button class="btn" id="btn-hud">Hide UI</button>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // =========================================================================
+    // 1. DETERMINISTIC PSEUDO-RANDOM HELPERS
+    // =========================================================================
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0;
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    const rng = mulberry32(314159);
+
+    // =========================================================================
+    // 2. PROCEDURAL LOW-RES PIXEL TEXTURES (NEAREST FILTER)
+    // =========================================================================
+    function makePixelTexture(size, drawFn) {
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      drawFn(ctx, size);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.NearestFilter;
+      tex.generateMipmaps = false;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    const texPaving = makePixelTexture(16, (ctx, s) => {
+      const shades = ['#1c222e', '#202735', '#181d28', '#252d3c', '#1a202b'];
+      for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+          const edge = x === 0 || y === 0 || x === 8 || y === 8;
+          ctx.fillStyle = edge ? '#10141d' : shades[Math.floor(rng() * shades.length)];
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+    });
+    texPaving.wrapS = THREE.RepeatWrapping;
+    texPaving.wrapT = THREE.RepeatWrapping;
+
+    const texGrass = makePixelTexture(16, (ctx, s) => {
+      const shades = ['#0e1819', '#111d1d', '#0b1315', '#142220', '#121a21'];
+      for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+          ctx.fillStyle = shades[Math.floor(rng() * shades.length)];
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+    });
+    texGrass.wrapS = THREE.RepeatWrapping;
+    texGrass.wrapT = THREE.RepeatWrapping;
+    texGrass.repeat.set(8, 8);
+
+    const texWood = makePixelTexture(16, (ctx, s) => {
+      for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+          const grain = (y % 4 === 0) ? '#261b16' : (rng() > 0.4 ? '#38271f' : '#2e2019');
+          ctx.fillStyle = grain;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+    });
+
+    const texCoat = makePixelTexture(16, (ctx, s) => {
+      for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+          const weave = (x + y) % 2 === 0 ? '#181d29' : '#1e2433';
+          ctx.fillStyle = rng() > 0.85 ? '#141822' : weave;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+    });
+
+    const texBark = makePixelTexture(16, (ctx, s) => {
+      for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+          const ridge = x % 3 === 0 ? '#141318' : (rng() > 0.5 ? '#1f1b20' : '#1a171c');
+          ctx.fillStyle = ridge;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+    });
+
+    // =========================================================================
+    // 3. RENDERER, SCENE, FIXED ISOMETRIC CAMERA & LOW-RES DITHER PIPELINE
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(1);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.BasicShadowMap; // Crisp, blocky shadows
+    renderer.toneMapping = THREE.NoToneMapping;
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x070a13);
+    scene.fog = new THREE.FogExp2(0x080c17, 0.036);
+
+    // Fixed Isometric Orthographic Camera
+    const isoTarget = new THREE.Vector3(0.0, 1.35, -0.3);
+    const frustumHalfHeight = 6.3;
+    const aspect = window.innerWidth / window.innerHeight;
+    const camera = new THREE.OrthographicCamera(
+      -frustumHalfHeight * aspect,
+      frustumHalfHeight * aspect,
+      frustumHalfHeight,
+      -frustumHalfHeight,
+      0.1,
+      90
+    );
+    // Classic isometric angle (~35.264° elevation, 45° azimuth)
+    camera.position.set(16, 14.2, 16);
+    camera.lookAt(isoTarget);
+
+    // Low-res render target for authentic chunky pixel-art + ordered dithering
+    const PIXEL_VERTICAL_RES = 290;
+    function createLowResTarget() {
+      const h = PIXEL_VERTICAL_RES;
+      const w = Math.max(1, Math.round(h * (window.innerWidth / window.innerHeight)));
+      return new THREE.WebGLRenderTarget(w, h, {
+        minFilter: THREE.NearestFilter,
+        magFilter: THREE.NearestFilter,
+        format: THREE.RGBAFormat,
+        depthBuffer: true
+      });
+    }
+    let lowResTarget = createLowResTarget();
+
+    // Post-process dithering & restrained night-palette grading pass
+    const postScene = new THREE.Scene();
+    const postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+    const postMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        tDiffuse: { value: lowResTarget.texture },
+        uResolution: { value: new THREE.Vector2(lowResTarget.width, lowResTarget.height) },
+        uDitherEnabled: { value: 1.0 }
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tDiffuse;
+        uniform vec2 uResolution;
+        uniform float uDitherEnabled;
+        varying vec2 vUv;
+
+        float bayer4x4(vec2 p) {
+          int x = int(mod(p.x, 4.0));
+          int y = int(mod(p.y, 4.0));
+          int idx = x + y * 4;
+          if (idx == 0)  return 0.0 / 16.0;
+          if (idx == 1)  return 8.0 / 16.0;
+          if (idx == 2)  return 2.0 / 16.0;
+          if (idx == 3)  return 10.0 / 16.0;
+          if (idx == 4)  return 12.0 / 16.0;
+          if (idx == 5)  return 4.0 / 16.0;
+          if (idx == 6)  return 14.0 / 16.0;
+          if (idx == 7)  return 6.0 / 16.0;
+          if (idx == 8)  return 3.0 / 16.0;
+          if (idx == 9)  return 11.0 / 16.0;
+          if (idx == 10) return 1.0 / 16.0;
+          if (idx == 11) return 9.0 / 16.0;
+          if (idx == 12) return 15.0 / 16.0;
+          if (idx == 13) return 7.0 / 16.0;
+          if (idx == 14) return 13.0 / 16.0;
+          return 5.0 / 16.0;
+        }
+
+        void main() {
+          vec4 tex = texture2D(tDiffuse, vUv);
+          vec3 col = tex.rgb;
+
+          // Subtle restrained color grading: deep cool shadows, warm golden highs
+          col = pow(max(col, 0.0), vec3(0.95));
+          float lum = dot(col, vec3(0.299, 0.587, 0.114));
+          vec3 nightTint = mix(vec3(0.025, 0.038, 0.075), col, smoothstep(0.0, 0.18, lum));
+          col = mix(col, nightTint, 0.35);
+
+          // Gentle vignette focusing toward the lamp & bench
+          vec2 centerDist = vUv - vec2(0.49, 0.47);
+          float vig = 1.0 - dot(centerDist, centerDist) * 0.92;
+          col *= clamp(vig, 0.32, 1.0);
+
+          if (uDitherEnabled > 0.5) {
+            vec2 pixelCoord = floor(vUv * uResolution);
+            float threshold = bayer4x4(pixelCoord) - 0.5;
+            float levels = 22.0; // Restrained retro indie palette steps
+            col = floor(col * levels + threshold * 0.85 + 0.5) / levels;
+          }
+
+          gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+        }
+      `,
+      depthTest: false,
+      depthWrite: false
+    });
+
+    const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMaterial);
+    postScene.add(postQuad);
+
+    // =========================================================================
+    // 4. LIGHTING (COLD SLEEPING NIGHT vs WARM GOLDEN STREETLIGHT)
+    // =========================================================================
+    const hemiLight = new THREE.HemisphereLight(0x233357, 0x0b0e18, 0.65);
+    scene.add(hemiLight);
+
+    // Faint cool moonlight casting long quiet shadows from the trees
+    const moonLight = new THREE.DirectionalLight(0x4a6699, 0.42);
+    moonLight.position.set(-10, 14, -8);
+    moonLight.castShadow = true;
+    moonLight.shadow.mapSize.set(512, 512);
+    moonLight.shadow.camera.near = 1;
+    moonLight.shadow.camera.far = 35;
+    const d = 12;
+    moonLight.shadow.camera.left = -d;
+    moonLight.shadow.camera.right = d;
+    moonLight.shadow.camera.top = d;
+    moonLight.shadow.camera.bottom = -d;
+    scene.add(moonLight);
+
+    // Warm golden focal streetlight pool
+    const lampPos = new THREE.Vector3(-1.65, 4.15, -0.85);
+    const lampSpot = new THREE.SpotLight(0xffb547, 38, 15.5, Math.PI * 0.36, 0.62, 1.55);
+    lampSpot.position.copy(lampPos);
+    lampSpot.target.position.set(-0.2, 0.0, -0.1);
+    lampSpot.castShadow = true;
+    lampSpot.shadow.mapSize.set(512, 512);
+    lampSpot.shadow.bias = -0.0015;
+    scene.add(lampSpot);
+    scene.add(lampSpot.target);
+
+    // Soft local point fill inside the lantern so nearby surfaces catch warm bounce
+    const lampPoint = new THREE.PointLight(0xff9c33, 6.2, 7.5, 1.7);
+    lampPoint.position.copy(lampPos);
+    scene.add(lampPoint);
+
+    // =========================================================================
+    // 5. VOXEL WORLD BUILDER HELPERS
+    // =========================================================================
+    function addBox(parent, w, h, d, mat, x, y, z, rx = 0, ry = 0, rz = 0, castShadow = true, receiveShadow = true) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      mesh.position.set(x, y, z);
+      mesh.rotation.set(rx, ry, rz);
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = receiveShadow;
+      parent.add(mesh);
+      return mesh;
+    }
+
+    // Shared materials
+    const matIron = new THREE.MeshStandardMaterial({ color: 0x151922, roughness: 0.55, metalness: 0.55 });
+    const matStoneDark = new THREE.MeshStandardMaterial({ color: 0x191f2c, roughness: 0.75, metalness: 0.1 });
+    const matWood = new THREE.MeshStandardMaterial({ map: texWood, roughness: 0.52, metalness: 0.05 });
+    const matGrass = new THREE.MeshStandardMaterial({ map: texGrass, roughness: 0.92, metalness: 0.0 });
+    const matBark = new THREE.MeshStandardMaterial({ map: texBark, roughness: 0.9, metalness: 0.0 });
+    const matFoliageA = new THREE.MeshStandardMaterial({ color: 0x132026, roughness: 0.88 });
+    const matFoliageB = new THREE.MeshStandardMaterial({ color: 0x19292b, roughness: 0.88 });
+
+    // =========================================================================
+    // 6. GROUND, WET PAVING STONES & PUDDLES
+    // =========================================================================
+    const envGroup = new THREE.Group();
+    scene.add(envGroup);
+
+    // Base dark park lawn
+    const lawn = new THREE.Mesh(new THREE.BoxGeometry(36, 0.6, 36), matGrass);
+    lawn.position.set(0, -0.35, 0);
+    lawn.receiveShadow = true;
+    envGroup.add(lawn);
+
+    // Paving stones walkway running through the park
+    const stoneMatWet = new THREE.MeshStandardMaterial({
+      map: texPaving,
+      color: 0x9aa8c2,
+      roughness: 0.24, // Wet sheen catching the golden lamp!
+      metalness: 0.22
+    });
+    const stoneMatDim = new THREE.MeshStandardMaterial({
+      map: texPaving,
+      color: 0x76839e,
+      roughness: 0.36,
+      metalness: 0.14
+    });
+
+    // Curb borders
+    addBox(envGroup, 26, 0.16, 0.26, matStoneDark, 0, 0.02, -2.25, 0, 0, 0, false, true);
+    addBox(envGroup, 26, 0.16, 0.26, matStoneDark, 0, 0.02, 2.35, 0, 0, 0, false, true);
+
+    // Individual chunky paving stones
+    for (let gx = -12; gx <= 12; gx += 0.95) {
+      for (let gz = -1.9; gz <= 2.0; gz += 0.95) {
+        const offsetX = (Math.round(gz * 2) % 2 === 0) ? 0.22 : -0.18;
+        const px = gx + offsetX + (rng() - 0.5) * 0.04;
+        const pz = gz + (rng() - 0.5) * 0.04;
+        const h = 0.07 + rng() * 0.035;
+        const mat = rng() > 0.4 ? stoneMatWet : stoneMatDim;
+        addBox(envGroup, 0.88, h, 0.88, mat, px, h * 0.5 - 0.04, pz, 0, 0, 0, false, true);
+      }
+    }
+
+    // Puddles with custom animated golden reflection + rain ripple shader
+    const puddleData = [
+      { x: 0.55, z: 1.25, sx: 2.15, sz: 1.45, rot: 0.22 },
+      { x: -2.45, z: 0.65, sx: 1.65, sz: 1.15, rot: -0.3 },
+      { x: 2.85, z: -0.55, sx: 1.5, sz: 1.05, rot: 0.12 },
+      { x: -0.8, z: -1.35, sx: 1.2, sz: 0.85, rot: 0.45 }
+    ];
+
+    const puddleMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uLampPos: { value: lampPos }
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vWorldPos;
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform vec3 uLampPos;
+        varying vec3 vWorldPos;
+        varying vec2 vUv;
+
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+
+        void main() {
+          // Organic puddle silhouette (chunky pixelated edge)
+          vec2 q = floor(vUv * 24.0) / 24.0;
+          vec2 c = (q - 0.5) * 2.0;
+          float n = sin(c.x * 3.1 + c.y * 2.2) * 0.14 + cos(c.y * 4.3 - c.x * 1.7) * 0.12;
+          float dist = length(c) + n;
+          if (dist > 0.88) discard;
+
+          // Warm reflection intensity based on proximity to lamp
+          float dLamp = length(vWorldPos.xz - uLampPos.xz);
+          float warmRefl = exp(-dLamp * 0.34);
+
+          // Animated expanding ripple rings
+          float rippleGlow = 0.0;
+          for (int i = 0; i < 4; i++) {
+            float fi = float(i);
+            float cycle = fract(uTime * 0.55 + fi * 0.25 + hash(floor(vWorldPos.xz)) * 0.5);
+            vec2 center = vec2(
+              sin(fi * 4.1 + floor(uTime * 0.55 + fi * 0.25) * 3.7) * 0.45,
+              cos(fi * 2.9 + floor(uTime * 0.55 + fi * 0.25) * 5.1) * 0.45
+            );
+            float r = length(c - center);
+            float ring = smoothstep(0.055, 0.0, abs(r - cycle * 0.68)) * (1.0 - cycle);
+            rippleGlow += ring;
+          }
+
+          vec3 baseWater = vec3(0.04, 0.06, 0.11);
+          vec3 lampGold = vec3(0.95, 0.64, 0.24);
+          vec3 skyBlue = vec3(0.24, 0.36, 0.58);
+
+          // Shimmering water reflection
+          float shimmer = 0.78 + 0.22 * sin(vWorldPos.x * 9.0 + uTime * 3.5) * cos(vWorldPos.z * 9.0 - uTime * 2.8);
+          vec3 col = mix(baseWater, skyBlue * 0.55, 0.35);
+          col += lampGold * warmRefl * 0.62 * shimmer;
+          col += mix(skyBlue, lampGold, warmRefl) * rippleGlow * 0.68;
+
+          float alpha = smoothstep(0.88, 0.72, dist) * 0.86;
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false
+    });
+
+    puddleData.forEach((p) => {
+      const geo = new THREE.PlaneGeometry(p.sx, p.sz);
+      geo.rotateX(-Math.PI / 2);
+      const mesh = new THREE.Mesh(geo, puddleMaterial);
+      mesh.position.set(p.x, 0.045, p.z);
+      mesh.rotation.y = p.rot;
+      envGroup.add(mesh);
+    });
+
+    // =========================================================================
+    // 7. WOODEN PARK BENCH (FOCAL OBJECT)
+    // =========================================================================
+    const benchGroup = new THREE.Group();
+    benchGroup.position.set(0.15, 0, -0.55);
+    scene.add(benchGroup);
+
+    // Wrought-iron legs & armrest frames
+    [-1.1, 1.1].forEach((bx) => {
+      addBox(benchGroup, 0.1, 0.52, 0.62, matIron, bx, 0.26, 0.0);
+      addBox(benchGroup, 0.1, 0.65, 0.1, matIron, bx, 0.82, -0.27);
+      // Curved-feel stepped armrest
+      addBox(benchGroup, 0.12, 0.08, 0.58, matIron, bx, 0.78, -0.02);
+      addBox(benchGroup, 0.08, 0.26, 0.08, matIron, bx, 0.64, 0.22);
+    });
+    // Seat wooden slats
+    [-0.18, 0.0, 0.18].forEach((sz) => {
+      addBox(benchGroup, 2.45, 0.07, 0.15, matWood, 0, 0.54, sz);
+    });
+    // Backrest wooden slats
+    [0.78, 0.96, 1.14].forEach((sy) => {
+      addBox(benchGroup, 2.45, 0.13, 0.07, matWood, 0, sy, -0.25, -0.1, 0, 0);
+    });
+
+    // =========================================================================
+    // 8. THE WOMAN (CONTEMPLATIVE, DARK COAT, LOOKING DOWN AT HER HANDS)
+    // =========================================================================
+    const womanGroup = new THREE.Group();
+    // Seated slightly left-of-center on the bench, quietly alone
+    womanGroup.position.set(0.05, 0.58, -0.52);
+    womanGroup.rotation.y = 0.14;
+    scene.add(womanGroup);
+
+    const matCoat = new THREE.MeshStandardMaterial({ map: texCoat, color: 0x8e9bb8, roughness: 0.72 });
+    const matCoatDark = new THREE.MeshStandardMaterial({ color: 0x121621, roughness: 0.78 });
+    const matSkin = new THREE.MeshStandardMaterial({ color: 0x9b8072, roughness: 0.68 });
+    const matHair = new THREE.MeshStandardMaterial({ color: 0x161215, roughness: 0.85 });
+    const matBoots = new THREE.MeshStandardMaterial({ color: 0x0e1017, roughness: 0.42, metalness: 0.2 });
+
+    // Lower coat skirt / lap drape
+    addBox(womanGroup, 0.46, 0.16, 0.36, matCoat, 0, 0.08, 0.12);
+    // Legs (bent down to ground)
+    addBox(womanGroup, 0.15, 0.44, 0.16, matCoatDark, -0.11, -0.22, 0.27, -0.08, 0, 0);
+    addBox(womanGroup, 0.15, 0.44, 0.16, matCoatDark, 0.11, -0.22, 0.27, -0.08, 0, 0);
+    // Boots resting on wet flagstones
+    addBox(womanGroup, 0.16, 0.12, 0.25, matBoots, -0.11, -0.48, 0.31);
+    addBox(womanGroup, 0.16, 0.12, 0.25, matBoots, 0.11, -0.48, 0.31);
+
+    // Upper torso pivot (for subtle quiet breathing & hunched posture)
+    const torsoPivot = new THREE.Group();
+    torsoPivot.position.set(0, 0.14, 0.02);
+    torsoPivot.rotation.x = 0.26; // Slightly hunched forward
+    womanGroup.add(torsoPivot);
+
+    // Dark wool coat torso
+    addBox(torsoPivot, 0.44, 0.48, 0.28, matCoat, 0, 0.24, 0);
+    // Upturned coat collar framing neck
+    addBox(torsoPivot, 0.34, 0.12, 0.24, matCoatDark, 0, 0.49, -0.02);
+    // Subtle dark scarf tucked inside collar
+    addBox(torsoPivot, 0.24, 0.11, 0.22, new THREE.MeshStandardMaterial({ color: 0x2a2430, roughness: 0.85 }), 0, 0.46, 0.05);
+
+    // Head tilted down looking at hands
+    const headPivot = new THREE.Group();
+    headPivot.position.set(0, 0.54, 0.03);
+    headPivot.rotation.x = 0.42;
+    torsoPivot.add(headPivot);
+
+    // Face / head
+    addBox(headPivot, 0.24, 0.25, 0.24, matSkin, 0, 0.12, 0);
+    // Hair cap & soft stepped side locks
+    addBox(headPivot, 0.27, 0.14, 0.27, matHair, 0, 0.21, -0.02);
+    addBox(headPivot, 0.27, 0.22, 0.13, matHair, 0, 0.12, -0.08);
+    addBox(headPivot, 0.06, 0.18, 0.15, matHair, -0.12, 0.1, 0.01);
+    addBox(headPivot, 0.06, 0.18, 0.15, matHair, 0.12, 0.1, 0.01);
+
+    // Arms angling inward to hands resting in lap
+    addBox(torsoPivot, 0.13, 0.32, 0.13, matCoat, -0.25, 0.26, 0.06, -0.45, 0, -0.2);
+    addBox(torsoPivot, 0.13, 0.32, 0.13, matCoat, 0.25, 0.26, 0.06, -0.45, 0, 0.2);
+    addBox(torsoPivot, 0.11, 0.26, 0.11, matCoat, -0.14, 0.09, 0.22, -1.15, 0.35, 0);
+    addBox(torsoPivot, 0.11, 0.26, 0.11, matCoat, 0.14, 0.09, 0.22, -1.15, -0.35, 0);
+
+    // Clasped hands resting in lap
+    addBox(torsoPivot, 0.15, 0.08, 0.12, matSkin, 0, 0.03, 0.31);
+
+    // =========================================================================
+    // 9. OLD-FASHIONED STREETLIGHT (THE WARM GOLDEN ANCHOR)
+    // =========================================================================
+    const lampGroup = new THREE.Group();
+    lampGroup.position.set(-2.05, 0, -0.85);
+    scene.add(lampGroup);
+
+    // Fluted base & iron post
+    addBox(lampGroup, 0.42, 0.24, 0.42, matIron, 0, 0.12, 0);
+    addBox(lampGroup, 0.28, 0.45, 0.28, matIron, 0, 0.45, 0);
+    addBox(lampGroup, 0.16, 3.3, 0.16, matIron, 0, 2.3, 0);
+    // Decorative crossbar & curved bracket arm reaching slightly over the bench
+    addBox(lampGroup, 0.55, 0.08, 0.08, matIron, 0, 3.65, 0);
+    addBox(lampGroup, 0.56, 0.1, 0.1, matIron, 0.22, 4.35, 0);
+    addBox(lampGroup, 0.1, 0.42, 0.1, matIron, 0.4, 4.18, 0);
+
+    // Old-fashioned lantern housing
+    const lanternGlassMat = new THREE.MeshStandardMaterial({
+      color: 0xffd27d,
+      emissive: 0xffa630,
+      emissiveIntensity: 3.1,
+      roughness: 0.2
+    });
+    // Top cap
+    addBox(lampGroup, 0.48, 0.1, 0.48, matIron, 0.4, 4.44, 0);
+    addBox(lampGroup, 0.24, 0.14, 0.24, matIron, 0.4, 4.55, 0);
+    // Glowing warm glass core
+    addBox(lampGroup, 0.34, 0.42, 0.34, lanternGlassMat, 0.4, 4.16, 0, 0, 0, 0, false, false);
+    // Lantern bottom frame
+    addBox(lampGroup, 0.42, 0.08, 0.42, matIron, 0.4, 3.92, 0);
+
+    // =========================================================================
+    // 10. PARK TREES, LOW FENCE & DISTANT SLEEPING CITY SILHOUETTE
+    // =========================================================================
+    // Low stone wall & iron pickets along back of park
+    addBox(envGroup, 26, 0.42, 0.32, matStoneDark, 0, 0.21, -3.5);
+    for (let fx = -11.5; fx <= 11.5; fx += 0.65) {
+      addBox(envGroup, 0.06, 0.55, 0.06, matIron, fx, 0.68, -3.5);
+    }
+    addBox(envGroup, 24, 0.06, 0.08, matIron, 0, 0.88, -3.5);
+
+    // Small park trash bin & dim unlit distant bollard for environmental storytelling
+    addBox(envGroup, 0.36, 0.62, 0.36, matIron, -3.2, 0.31, -1.75);
+    addBox(envGroup, 0.22, 0.9, 0.22, matStoneDark, 4.2, 0.45, 2.55);
+
+    // Blocky voxel trees (we also wrap their canopies in painterly Gaussian splats!)
+    const treeSpecs = [
+      { x: -5.2, z: -3.2, h: 4.1, r: 2.0 },
+      { x: 4.8,  z: -3.4, h: 4.5, r: 2.2 },
+      { x: -6.4, z: 3.6,  h: 3.8, r: 1.85 },
+      { x: 6.2,  z: 2.9,  h: 3.6, r: 1.75 },
+      { x: -0.6, z: -6.2, h: 4.9, r: 2.4 }
+    ];
+
+    const foliageSplatAnchors = [];
+
+    treeSpecs.forEach((t, idx) => {
+      const tg = new THREE.Group();
+      tg.position.set(t.x, 0, t.z);
+      envGroup.add(tg);
+
+      // Chunky trunk & stepped branches
+      addBox(tg, 0.52, t.h * 0.68, 0.52, matBark, 0, t.h * 0.34, 0);
+      addBox(tg, 0.28, 1.1, 0.28, matBark, 0.35, t.h * 0.56, 0.18, 0.2, 0, -0.45);
+      addBox(tg, 0.26, 1.0, 0.26, matBark, -0.32, t.h * 0.6, -0.2, -0.2, 0, 0.42);
+
+      // Clustered voxel blocks for foliage
+      const clusters = [
+        { dx: 0, dy: t.h * 0.78, dz: 0, sx: t.r * 1.35, sy: t.r * 1.05, sz: t.r * 1.35 },
+        { dx: t.r * 0.45, dy: t.h * 0.68, dz: t.r * 0.25, sx: t.r * 0.9, sy: t.r * 0.85, sz: t.r * 0.9 },
+        { dx: -t.r * 0.45, dy: t.h * 0.72, dz: -t.r * 0.3, sx: t.r * 0.95, sy: t.r * 0.8, sz: t.r * 0.95 },
+        { dx: 0.1, dy: t.h * 0.98, dz: -0.1, sx: t.r * 0.85, sy: t.r * 0.75, sz: t.r * 0.85 }
+      ];
+
+      clusters.forEach((c, ci) => {
+        const mat = (idx + ci) % 2 === 0 ? matFoliageA : matFoliageB;
+        addBox(tg, c.sx, c.sy, c.sz, mat, c.dx, c.dy, c.dz);
+        foliageSplatAnchors.push({
+          x: t.x + c.dx,
+          y: c.dy,
+          z: t.z + c.dz,
+          radius: Math.max(c.sx, c.sz) * 0.62
+        });
+      });
+    });
+
+    // Distant city building silhouettes (background horizon in -X, -Z)
+    const matBuilding = new THREE.MeshStandardMaterial({ color: 0x0a0e1a, roughness: 0.95 });
+    const matLitWindow = new THREE.MeshBasicMaterial({ color: 0xd9a85a });
+    const cityBuildings = [
+      { x: -12, z: -13, w: 3.4, h: 9.5, d: 3.2, win: true },
+      { x: -7.5, z: -14.5, w: 4.2, h: 12.0, d: 3.8, win: false },
+      { x: -2.2, z: -14.0, w: 3.6, h: 8.5, d: 3.2, win: true },
+      { x: 3.0, z: -13.5, w: 4.5, h: 11.2, d: 3.4, win: false },
+      { x: 8.2, z: -12.5, w: 3.2, h: 7.8, d: 3.0, win: false },
+      { x: -14.5, z: -7.5, w: 3.2, h: 9.2, d: 3.6, win: false },
+      { x: -13.8, z: -2.0, w: 3.0, h: 7.5, d: 3.4, win: true }
+    ];
+
+    cityBuildings.forEach((b, i) => {
+      addBox(envGroup, b.w, b.h, b.d, matBuilding, b.x, b.h * 0.5 - 0.5, b.z, 0, 0, 0, false, false);
+      // Only 1-2 lonely warm windows across the whole sleeping skyline
+      if (b.win) {
+        addBox(envGroup, 0.24, 0.3, 0.08, matLitWindow, b.x + 0.4, b.h * 0.62, b.z + b.d * 0.5 + 0.02, 0, 0, 0, false, false);
+        if (i === 0) {
+          addBox(envGroup, 0.24, 0.3, 0.08, matLitWindow, b.x + b.w * 0.5 + 0.02, b.h * 0.48, b.z + 0.3, 0, Math.PI / 2, 0, false, false);
+        }
+      }
+    });
+
+    // =========================================================================
+    // 11. GAUSSIAN SPLATS SYSTEM (PAINTERLY, DREAMLIKE QUALITY)
+    // =========================================================================
+    // Custom billboarded 3D Gaussian Splat renderer using InstancedBufferGeometry:
+    // Each splat has position, anisotropic (sx, sy) covariance scale, tilt angle,
+    // RGBA color, and gentle breathing/shimmer phase.
+    function createGaussianSplatLayer(splats, additive = false) {
+      const count = splats.length;
+      const baseQuad = new THREE.PlaneGeometry(2, 2);
+      const instGeo = new THREE.InstancedBufferGeometry();
+      instGeo.index = baseQuad.index;
+      instGeo.attributes.position = baseQuad.attributes.position;
+      instGeo.attributes.uv = baseQuad.attributes.uv;
+
+      const aCenter = new Float32Array(count * 3);
+      const aScaleAngle = new Float32Array(count * 3); // sx, sy, angle
+      const aColorAlpha = new Float32Array(count * 4);
+      const aPhase = new Float32Array(count);
+
+      for (let i = 0; i < count; i++) {
+        const s = splats[i];
+        aCenter[i * 3] = s.x;
+        aCenter[i * 3 + 1] = s.y;
+        aCenter[i * 3 + 2] = s.z;
+
+        aScaleAngle[i * 3] = s.sx;
+        aScaleAngle[i * 3 + 1] = s.sy;
+        aScaleAngle[i * 3 + 2] = s.angle || 0;
+
+        aColorAlpha[i * 4] = s.r;
+        aColorAlpha[i * 4 + 1] = s.g;
+        aColorAlpha[i * 4 + 2] = s.b;
+        aColorAlpha[i * 4 + 3] = s.a;
+
+        aPhase[i] = s.phase || rng() * 6.283;
+      }
+
+      instGeo.setAttribute('aCenter', new THREE.InstancedBufferAttribute(aCenter, 3));
+      instGeo.setAttribute('aScaleAngle', new THREE.InstancedBufferAttribute(aScaleAngle, 3));
+      instGeo.setAttribute('aColorAlpha', new THREE.InstancedBufferAttribute(aColorAlpha, 4));
+      instGeo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(aPhase, 1));
+      instGeo.instanceCount = count;
+
+      const mat = new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uOpacityMult: { value: 1.0 }
+        },
+        vertexShader: /* glsl */ `
+          attribute vec3 aCenter;
+          attribute vec3 aScaleAngle;
+          attribute vec4 aColorAlpha;
+          attribute float aPhase;
+
+          uniform float uTime;
+
+          varying vec2 vLocal;
+          varying vec4 vColorAlpha;
+
+          void main() {
+            vLocal = uv * 2.0 - 1.0;
+            vColorAlpha = aColorAlpha;
+
+            // Gentle painterly drift/shimmer
+            float breath = 1.0 + sin(uTime * 1.1 + aPhase) * 0.045;
+            vec2 scaled = position.xy * aScaleAngle.xy * breath;
+
+            float c = cos(aScaleAngle.z);
+            float s = sin(aScaleAngle.z);
+            vec2 rotated = vec2(
+              scaled.x * c - scaled.y * s,
+              scaled.x * s + scaled.y * c
+            );
+
+            // Billboard aligned with camera right/up vectors in view space
+            vec4 mvCenter = modelViewMatrix * vec4(aCenter, 1.0);
+            mvCenter.xy += rotated;
+            gl_Position = projectionMatrix * mvCenter;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform float uOpacityMult;
+          varying vec2 vLocal;
+          varying vec4 vColorAlpha;
+
+          void main() {
+            float r2 = dot(vLocal, vLocal);
+            if (r2 > 1.0) discard;
+            // True 2D Gaussian splat falloff
+            float g = exp(-4.8 * r2);
+            float alpha = g * vColorAlpha.a * uOpacityMult;
+            if (alpha < 0.004) discard;
+            gl_FragColor = vec4(vColorAlpha.rgb, alpha);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+        depthTest: true,
+        blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending
+      });
+
+      const mesh = new THREE.Mesh(instGeo, mat);
+      mesh.frustumCulled = false;
+      return mesh;
+    }
+
+    // Populate Alpha Gaussian Splats (painterly tree foliage, misty ground haze, coat edge softness)
+    const alphaSplats = [];
+
+    // 1) Painterly foliage splats blending the chunky voxel leaves
+    foliageSplatAnchors.forEach((anc) => {
+      for (let i = 0; i < 22; i++) {
+        const theta = rng() * Math.PI * 2;
+        const phi = Math.acos(2 * rng() - 1);
+        const rad = anc.radius * (0.35 + rng() * 0.85);
+        const sx = anc.x + rad * Math.sin(phi) * Math.cos(theta);
+        const sy = anc.y + rad * Math.cos(phi) * 0.72;
+        const sz = anc.z + rad * Math.sin(phi) * Math.sin(theta);
+
+        // Warm tint on branches facing the golden streetlight
+        const dLamp = Math.hypot(sx - lampPos.x, sy - lampPos.y, sz - lampPos.z);
+        const warmFactor = Math.max(0, 1 - dLamp / 7.5);
+
+        alphaSplats.push({
+          x: sx, y: sy, z: sz,
+          sx: 0.42 + rng() * 0.55,
+          sy: 0.28 + rng() * 0.4,
+          angle: rng() * Math.PI,
+          r: 0.07 + rng() * 0.04 + warmFactor * 0.22,
+          g: 0.13 + rng() * 0.06 + warmFactor * 0.14,
+          b: 0.16 + rng() * 0.06 - warmFactor * 0.04,
+          a: 0.34 + rng() * 0.24
+        });
+      }
+    });
+
+    // 2) Low dreamlike night mist splats hovering near the park lawn & distant trees
+    for (let i = 0; i < 36; i++) {
+      const mx = (rng() - 0.5) * 18;
+      const mz = -9.5 + rng() * 14;
+      // Keep direct foreground over bench mostly clear of fog
+      if (Math.abs(mx) < 2.2 && Math.abs(mz) < 2.0) continue;
+      alphaSplats.push({
+        x: mx,
+        y: 0.35 + rng() * 0.8,
+        z: mz,
+        sx: 1.4 + rng() * 1.4,
+        sy: 0.45 + rng() * 0.35,
+        angle: (rng() - 0.5) * 0.3,
+        r: 0.08, g: 0.12, b: 0.22,
+        a: 0.16 + rng() * 0.1
+      });
+    }
+
+    // 3) Subtle painterly contour splats around the woman & bench for dreamlike edge blend
+    for (let i = 0; i < 14; i++) {
+      alphaSplats.push({
+        x: 0.05 + (rng() - 0.5) * 0.55,
+        y: 0.72 + rng() * 0.65,
+        z: -0.52 + (rng() - 0.5) * 0.45,
+        sx: 0.2 + rng() * 0.16,
+        sy: 0.14 + rng() * 0.12,
+        angle: rng() * Math.PI,
+        r: 0.14, g: 0.16, b: 0.24,
+        a: 0.2
+      });
+    }
+
+    // Populate Additive Gaussian Splats (warm streetlight halo, air mist cone, puddle glow, distant bokeh)
+    const addSplats = [];
+
+    // 1) Golden halo layers right around the lantern
+    addSplats.push(
+      { x: lampPos.x, y: lampPos.y, z: lampPos.z, sx: 0.85, sy: 0.85, angle: 0, r: 1.0, g: 0.76, b: 0.36, a: 0.55 },
+      { x: lampPos.x, y: lampPos.y, z: lampPos.z, sx: 1.75, sy: 1.55, angle: 0.2, r: 0.98, g: 0.62, b: 0.22, a: 0.24 },
+      { x: lampPos.x, y: lampPos.y, z: lampPos.z, sx: 3.2, sy: 2.8, angle: -0.15, r: 0.85, g: 0.48, b: 0.16, a: 0.1 }
+    );
+
+    // 2) Painterly volumetric light splats cascading down over the woman & bench
+    for (let i = 0; i < 24; i++) {
+      const t = i / 23;
+      const cx = THREE.MathUtils.lerp(lampPos.x, -0.15, t) + (rng() - 0.5) * (0.4 + t * 1.4);
+      const cy = THREE.MathUtils.lerp(lampPos.y - 0.3, 0.35, t);
+      const cz = THREE.MathUtils.lerp(lampPos.z, -0.25, t) + (rng() - 0.5) * (0.4 + t * 1.3);
+      addSplats.push({
+        x: cx, y: cy, z: cz,
+        sx: 0.65 + t * 0.95,
+        sy: 0.45 + t * 0.65,
+        angle: (rng() - 0.5) * 0.8,
+        r: 0.95, g: 0.64, b: 0.26,
+        a: 0.055 * (1.15 - t * 0.6)
+      });
+    }
+
+    // 3) Warm ground & bench sheen splats
+    addSplats.push(
+      { x: 0.1, y: 0.2, z: -0.2, sx: 1.9, sy: 0.75, angle: 0.1, r: 0.9, g: 0.56, b: 0.2, a: 0.085 },
+      { x: 0.55, y: 0.12, z: 1.25, sx: 1.35, sy: 0.5, angle: 0.2, r: 0.92, g: 0.58, b: 0.22, a: 0.09 },
+      // Soft warm rim splat grazing the top of the woman's hair/shoulders
+      { x: 0.02, y: 1.26, z: -0.45, sx: 0.36, sy: 0.24, angle: -0.3, r: 0.96, g: 0.68, b: 0.3, a: 0.11 }
+    );
+
+    // 4) Distant lonely window bokeh splats on the sleeping city skyline
+    addSplats.push(
+      { x: -11.6, y: 5.4, z: -11.3, sx: 0.75, sy: 0.75, angle: 0, r: 0.92, g: 0.65, b: 0.28, a: 0.16 },
+      { x: -1.8, y: 4.8, z: -12.3, sx: 0.7, sy: 0.7, angle: 0, r: 0.9, g: 0.64, b: 0.28, a: 0.14 }
+    );
+
+    const splatGroup = new THREE.Group();
+    const alphaSplatMesh = createGaussianSplatLayer(alphaSplats, false);
+    const addSplatMesh = createGaussianSplatLayer(addSplats, true);
+    splatGroup.add(alphaSplatMesh);
+    splatGroup.add(addSplatMesh);
+    scene.add(splatGroup);
+
+    // =========================================================================
+    // 12. RAIN STREAKS & PUDDLE SPLASHES
+    // =========================================================================
+    const RAIN_COUNT = 520;
+    const rainGeo = new THREE.InstancedBufferGeometry();
+    const dropPlane = new THREE.PlaneGeometry(0.024, 0.58);
+    rainGeo.index = dropPlane.index;
+    rainGeo.attributes.position = dropPlane.attributes.position;
+
+    const rOffsets = new Float32Array(RAIN_COUNT * 3);
+    const rSpeeds = new Float32Array(RAIN_COUNT);
+    for (let i = 0; i < RAIN_COUNT; i++) {
+      rOffsets[i * 3] = (rng() - 0.5) * 19;
+      rOffsets[i * 3 + 1] = rng() * 12;
+      rOffsets[i * 3 + 2] = (rng() - 0.5) * 19;
+      rSpeeds[i] = 11.5 + rng() * 4.5;
+    }
+    rainGeo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(rOffsets, 3));
+    rainGeo.setAttribute('aSpeed', new THREE.InstancedBufferAttribute(rSpeeds, 1));
+    rainGeo.instanceCount = RAIN_COUNT;
+
+    const rainMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uLampPos: { value: lampPos }
+      },
+      vertexShader: /* glsl */ `
+        attribute vec3 aOffset;
+        attribute float aSpeed;
+        uniform float uTime;
+        uniform vec3 uLampPos;
+        varying float vWarmth;
+        varying float vYNorm;
+
+        void main() {
+          float fall = mod(aOffset.y - uTime * aSpeed, 12.0);
+          float driftX = (12.0 - fall) * 0.08; // Slight wind slant
+          vec3 dropPos = vec3(aOffset.x + driftX, fall, aOffset.z);
+
+          // Tilt streak slightly along wind direction and face camera horizontally
+          vec3 local = position;
+          local.x -= local.y * 0.14;
+
+          vec4 mvPos = modelViewMatrix * vec4(dropPos, 1.0);
+          mvPos.xy += local.xy;
+          gl_Position = projectionMatrix * mvPos;
+
+          float dLamp = length(dropPos - vec3(uLampPos.x + 0.5, 2.1, uLampPos.z + 0.3));
+          vWarmth = exp(-dLamp * 0.32);
+          vYNorm = (position.y + 0.29) / 0.58;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying float vWarmth;
+        varying float vYNorm;
+
+        void main() {
+          vec3 coolRain = vec3(0.38, 0.5, 0.72);
+          vec3 warmRain = vec3(1.0, 0.78, 0.42);
+          vec3 col = mix(coolRain, warmRain, clamp(vWarmth * 1.35, 0.0, 1.0));
+          float alpha = (0.18 + vWarmth * 0.45) * sin(vYNorm * 3.14159);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false
+    });
+
+    const rainMesh = new THREE.Mesh(rainGeo, rainMat);
+    rainMesh.frustumCulled = false;
+    scene.add(rainMesh);
+
+    // Tiny voxel splash pops on the paving stones & puddles
+    const SPLASH_COUNT = 28;
+    const splashes = [];
+    const splashGeo = new THREE.BoxGeometry(0.055, 0.055, 0.055);
+    const splashCoolMat = new THREE.MeshBasicMaterial({ color: 0x5c75a6, transparent: true, opacity: 0.75 });
+    const splashWarmMat = new THREE.MeshBasicMaterial({ color: 0xf0ba68, transparent: true, opacity: 0.85 });
+
+    for (let i = 0; i < SPLASH_COUNT; i++) {
+      const sx = (rng() - 0.5) * 11;
+      const sz = (rng() - 0.5) * 9;
+      const nearLamp = Math.hypot(sx - lampPos.x, sz - lampPos.z) < 4.5;
+      const mesh = new THREE.Mesh(splashGeo, nearLamp ? splashWarmMat : splashCoolMat);
+      scene.add(mesh);
+      splashes.push({
+        mesh,
+        x: sx,
+        z: sz,
+        phase: rng(),
+        speed: 1.5 + rng() * 1.4
+      });
+    }
+
+    // =========================================================================
+    // 13. PROCEDURAL AMBIENT RAIN AUDIO (WEB AUDIO API, TOGGLEABLE)
+    // =========================================================================
+    let audioCtx = null;
+    let audioGain = null;
+    let audioEnabled = false;
+
+    function toggleRainAudio() {
+      const btn = document.getElementById('btn-sound');
+      if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContext();
+        const bufferSize = audioCtx.sampleRate * 3;
+        const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+        const output = noiseBuffer.getChannelData(0);
+        // Pink-ish soft rain noise
+        let b0 = 0, b1 = 0, b2 = 0;
+        for (let i = 0; i < bufferSize; i++) {
+          const white = Math.random() * 2 - 1;
+          b0 = 0.997 * b0 + white * 0.029;
+          b1 = 0.985 * b1 + white * 0.032;
+          b2 = 0.950 * b2 + white * 0.048;
+          output[i] = (b0 + b1 + b2 + white * 0.035) * 0.35;
+        }
+        const source = audioCtx.createBufferSource();
+        source.buffer = noiseBuffer;
+        source.loop = true;
+
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = 950;
+        filter.Q.value = 0.45;
+
+        audioGain = audioCtx.createGain();
+        audioGain.gain.value = 0.0;
+
+        source.connect(filter);
+        filter.connect(audioGain);
+        audioGain.connect(audioCtx.destination);
+        source.start();
+      }
+
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+
+      audioEnabled = !audioEnabled;
+      audioGain.gain.setTargetAtTime(audioEnabled ? 0.22 : 0.0, audioCtx.currentTime, 0.25);
+      btn.textContent = audioEnabled ? 'Rain Audio: ON' : 'Rain Audio: OFF';
+      btn.classList.toggle('active', audioEnabled);
+    }
+
+    // =========================================================================
+    // 14. UI CONTROLS & RESIZE HANDLING
+    // =========================================================================
+    let splatsEnabled = true;
+    let ditherEnabled = true;
+    let hudVisible = true;
+
+    document.getElementById('btn-splats').addEventListener('click', (e) => {
+      splatsEnabled = !splatsEnabled;
+      splatGroup.visible = splatsEnabled;
+      e.target.textContent = splatsEnabled ? 'Splats: ON' : 'Splats: OFF';
+      e.target.classList.toggle('active', splatsEnabled);
+    });
+
+    document.getElementById('btn-dither').addEventListener('click', (e) => {
+      ditherEnabled = !ditherEnabled;
+      postMaterial.uniforms.uDitherEnabled.value = ditherEnabled ? 1.0 : 0.0;
+      e.target.textContent = ditherEnabled ? 'Dither: ON' : 'Dither: OFF';
+      e.target.classList.toggle('active', ditherEnabled);
+    });
+
+    document.getElementById('btn-sound').addEventListener('click', toggleRainAudio);
+
+    document.getElementById('btn-hud').addEventListener('click', (e) => {
+      hudVisible = !hudVisible;
+      document.getElementById('hud').style.display = hudVisible ? 'flex' : 'none';
+      e.target.textContent = hudVisible ? 'Hide UI' : 'Show UI';
+    });
+
+    window.addEventListener('resize', () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const asp = w / h;
+
+      camera.left = -frustumHalfHeight * asp;
+      camera.right = frustumHalfHeight * asp;
+      camera.top = frustumHalfHeight;
+      camera.bottom = -frustumHalfHeight;
+      camera.updateProjectionMatrix();
+
+      renderer.setSize(w, h);
+
+      lowResTarget.dispose();
+      lowResTarget = createLowResTarget();
+      postMaterial.uniforms.tDiffuse.value = lowResTarget.texture;
+      postMaterial.uniforms.uResolution.value.set(lowResTarget.width, lowResTarget.height);
+    });
+
+    // =========================================================================
+    // 15. ANIMATION LOOP
+    // =========================================================================
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+
+      // Update shaders
+      puddleMaterial.uniforms.uTime.value = t;
+      rainMat.uniforms.uTime.value = t;
+      alphaSplatMesh.material.uniforms.uTime.value = t;
+      addSplatMesh.material.uniforms.uTime.value = t;
+
+      // Subtle warm sodium/incandescent lantern hum
+      const flicker = 1.0 + Math.sin(t * 7.3) * 0.015 + Math.sin(t * 17.1) * 0.01;
+      lampSpot.intensity = 38 * flicker;
+      lampPoint.intensity = 6.2 * flicker;
+
+      // Gentle quiet breathing on the seated woman
+      torsoPivot.rotation.x = 0.26 + Math.sin(t * 1.15) * 0.016;
+      headPivot.rotation.x = 0.42 + Math.sin(t * 1.15 - 0.4) * 0.012;
+
+      // Animate tiny voxel puddle/stone splashes
+      for (let i = 0; i < splashes.length; i++) {
+        const sp = splashes[i];
+        const age = (t * sp.speed + sp.phase) % 1.0;
+        const arc = Math.sin(age * Math.PI);
+        sp.mesh.position.set(sp.x, 0.05 + arc * 0.14, sp.z);
+        const s = (1.0 - age) * 1.1;
+        sp.mesh.scale.set(s, s, s);
+      }
+
+      // Pass 1: Render 3D voxel + Gaussian splat world to low-res pixel buffer
+      renderer.setRenderTarget(lowResTarget);
+      renderer.render(scene, camera);
+
+      // Pass 2: Upscale with Bayer 4x4 ordered dithering & night vignette
+      renderer.setRenderTarget(null);
+      renderer.render(postScene, postCamera);
+    }
+
+    animate();
+  </script>
+</body>
+</html>

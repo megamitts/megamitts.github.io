@@ -1,0 +1,1632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Y2K PANIC! v1.03 (UNREGISTERED SHAREWARE)</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: radial-gradient(circle at center, #1b2230 0%, #07080b 100%);
+      display: flex; align-items: center; justify-content: center;
+      overflow: hidden; font-family: "Courier New", Courier, monospace;
+    }
+    #monitor-bezel {
+      position: relative; padding: 14px;
+      background: linear-gradient(145deg, #d8d4c8 0%, #b5b0a1 100%);
+      border-top: 4px solid #efece4; border-left: 4px solid #efece4;
+      border-right: 4px solid #7d796d; border-bottom: 4px solid #7d796d;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.85), inset 0 0 12px rgba(0,0,0,0.25);
+      display: flex; flex-direction: column; align-items: center;
+      max-width: 98vw; max-height: 98vh;
+    }
+    #screen-frame {
+      position: relative;
+      border-top: 4px solid #59564e; border-left: 4px solid #59564e;
+      border-right: 4px solid #ece9df; border-bottom: 4px solid #ece9df;
+      background: #000; line-height: 0;
+    }
+    #game-canvas {
+      display: block; width: min(92vw, calc(88vh * 4 / 3)); height: auto;
+      aspect-ratio: 800 / 600; image-rendering: pixelated; cursor: none;
+    }
+    #monitor-footer {
+      width: 100%; display: flex; justify-content: space-between; align-items: center;
+      padding-top: 8px; font-size: 11px; font-weight: bold; color: #49463e;
+    }
+    .led-indicator { display: inline-flex; align-items: center; gap: 6px; }
+    .led-dot {
+      width: 9px; height: 9px; border-radius: 50%;
+      background: #28e03b; box-shadow: 0 0 6px #28e03b; border: 1px solid #1b5c20;
+    }
+  </style>
+</head>
+<body>
+  <div id="monitor-bezel">
+    <div id="screen-frame"><canvas id="game-canvas" width="800" height="600"></canvas></div>
+    <div id="monitor-footer">
+      <span>TRINITRON-ISH 15" SVGA MULTISYNC (1999)</span>
+      <span>[P] PAUSE &nbsp;|&nbsp; [M] MUTE &nbsp;|&nbsp; MOUSE TO REPAIR</span>
+      <span class="led-indicator"><span class="led-dot"></span>POWER</span>
+    </div>
+  </div>
+  <script>
+    "use strict";
+
+    // =========================================================================
+    // CONSTANTS & GAME DATA
+    // =========================================================================
+    const LOGICAL_W = 800;
+    const LOGICAL_H = 600;
+    const HIGH_SCORE_KEY = "y2k_panic_v103_highscore";
+    const TOTAL_GAME_REAL_SECONDS = 210; // 15 fictional mins compressed into 3.5 real mins
+    const START_FICTIONAL_SECONDS = 23 * 3600 + 45 * 60; // 23:45:00
+    const TOTAL_FICTIONAL_SECONDS = 15 * 60;
+
+    const GAME_STATES = {
+      TITLE: "TITLE",
+      INSTRUCTIONS: "INSTRUCTIONS",
+      PLAYING: "PLAYING",
+      PAUSED: "PAUSED",
+      GAMEOVER: "GAMEOVER"
+    };
+
+    const TERMINAL_NAMES = [
+      "NODE 01: BANKING", "NODE 02: NUCLEAR", "NODE 03: AIR TRAFFIC",
+      "NODE 04: TELECOMS", "NODE 05: POWER GRID", "NODE 06: DEFENCE",
+      "NODE 07: STOCK EXCH", "NODE 08: WATERWORKS", "NODE 09: TEA KETTLE"
+    ];
+
+    const FAULT_DEFINITIONS = [
+      { title: "CRITICAL ERROR", sub: "KERNEL PANIC AT 0x1999", urgent: false, doubleClick: false },
+      { title: "FATAL EXCEPTION", sub: "0E HAS OCCURRED AT 0028:C0011E36", urgent: false, doubleClick: false },
+      { title: "SYSTEM FAILURE", sub: "STACK OVERFLOW IN MILLENNIUM.DLL", urgent: false, doubleClick: false },
+      { title: "BLUE SCREEN OF DEATH", sub: "PRESS ANY KEY TO PANIC", urgent: false, bsod: true, doubleClick: false },
+      { title: "VIRUS DETECTED", sub: "W95.CIH.PARTY.EXE ACTIVE", urgent: false, doubleClick: true },
+      { title: "HARD DRIVE FAILURE", sub: "CLICKING NOISES FROM C:\\", urgent: false, doubleClick: true },
+      { title: "WINDOWS 98 HAS STOPPED RESPONDING", sub: "END TASK NOW OR REGRET IT", urgent: false, doubleClick: true },
+      { title: "Y2K COMPLIANCE ERROR", sub: "YEAR READS AS 1900?!", urgent: true, doubleClick: false },
+      { title: "BANKING SYSTEM FAILURE", sub: "ATM DISPENSING TURNIPS", urgent: true, doubleClick: false },
+      { title: "NUCLEAR POWER STATION OFFLINE", sub: "COOLANT REPLACED WITH LAGER", urgent: true, doubleClick: false }
+    ];
+
+    const FAKE_FAULTS = [
+      { title: "MOUSE NEEDS OILING", sub: "HOAX.EXE - DO NOT CLICK!" },
+      { title: "CAPS LOCK IS TOO LOUD", sub: "PRANK ERROR - IGNORE THIS!" },
+      { title: "FREE RAM DOWNLOAD!!", sub: "SUSPICIOUS POPUP - LEAVE IT!" },
+      { title: "COFFEE CUP HOLDER BROKEN", sub: "FAKE ALERT - HANDS OFF!" },
+      { title: "MILLENNIUM POSTPONED", sub: "SCAM.VBS - DO NOT TOUCH!" }
+    ];
+
+    const THUNDERBIRD_MESSAGES = [
+      "You really shouldn't have had that last glass.",
+      "The room appears to be moving.",
+      "Was the keyboard always this far away?",
+      "You've just remembered you left the oven on.",
+      "Someone at the party is trying to ring you.",
+      "You feel strangely confident about this situation.",
+      "You briefly consider becoming a plumber."
+    ];
+
+    const SHAREWARE_MESSAGES = [
+      "Y2K PANIC! IS UNREGISTERED SHAREWARE.",
+      "PLEASE REGISTER FOR ONLY £9.99.",
+      "YOUR FREE TRIAL IS RUNNING OUT.",
+      "REGISTER NOW TO UNLOCK THE FULL MILLENNIUM.",
+      "UNREGISTERED USERS ARE NOT ENTITLED TO SAVE CIVILISATION.",
+      "YOU HAVE BEEN PLAYING FOR 5 MINUTES. ARE YOU ENJOYING OUR PRODUCT?",
+      "PLEASE INSERT YOUR CREDIT CARD TO CONTINUE SAVING THE WORLD."
+    ];
+
+    const BONZAI_QUOTES = [
+      "Hi! I'm Bonzai Buddy! Want some spyware?",
+      "Shall I delete C:\\WINDOWS for you?",
+      "You smell like cheap Thunderbird wine!",
+      "Click here to install 47 toolbars!",
+      "I'm helping! No I'm not!",
+      "Let's sing Daisy Bell while the grid melts!",
+      "Have you tried registering Y2K PANIC!?"
+    ];
+
+    const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+    const randRange = (min, max) => min + Math.random() * (max - min);
+    const randInt = (min, max) => Math.floor(randRange(min, max + 1));
+    const pickRandom = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    const pointInRect = (px, py, r) => px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+
+    function formatClock(fictionalSeconds) {
+      const total = Math.floor(fictionalSeconds) % 86400;
+      const hrs = Math.floor(total / 3600);
+      const mins = Math.floor((total % 3600) / 60);
+      const secs = total % 60;
+      return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+    }
+
+    function wrapText(ctx, text, maxWidth) {
+      const words = text.split(" "), lines = [];
+      let current = "";
+      for (const w of words) {
+        const test = current ? current + " " + w : w;
+        if (ctx.measureText(test).width > maxWidth && current) {
+          lines.push(current); current = w;
+        } else current = test;
+      }
+      if (current) lines.push(current);
+      return lines;
+    }
+
+    // =========================================================================
+    // WEB AUDIO SYNTHESIZER & ADAPTIVE CHIPTUNE
+    // =========================================================================
+    class AudioEngine {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+        this.musicTimer = 0;
+        this.stepIndex = 0;
+        this.bassPattern = [36, 36, 48, 36, 39, 39, 51, 39, 41, 41, 53, 41, 43, 43, 46, 43];
+        this.leadPattern = [60, 0, 63, 67, 72, 0, 70, 67, 65, 0, 68, 72, 74, 72, 70, 67];
+      }
+      unlock() {
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) this.ctx = new AC();
+        }
+        if (this.ctx && this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
+      }
+      toggleMute() { this.muted = !this.muted; return this.muted; }
+      midiToFreq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+      playTone(freq, dur, type = "square", vol = 0.08, delay = 0, slideTo = null) {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime + delay;
+        const osc = this.ctx.createOscillator(), gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (slideTo !== null) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + dur);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(vol, now + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(gain); gain.connect(this.ctx.destination);
+        osc.start(now); osc.stop(now + dur + 0.02);
+      }
+
+      playNoise(dur, vol = 0.06, delay = 0) {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime + delay;
+        const size = Math.floor(this.ctx.sampleRate * dur);
+        const buf = this.ctx.createBuffer(1, size, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < size; i++) data[i] = Math.random() * 2 - 1;
+        const src = this.ctx.createBufferSource(), gain = this.ctx.createGain();
+        src.buffer = buf;
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        src.connect(gain); gain.connect(this.ctx.destination);
+        src.start(now);
+      }
+
+      playKeyClick() { this.playTone(randRange(900, 1300), 0.03, "square", 0.035); }
+      playRepair() {
+        const b = randRange(520, 620);
+        this.playTone(b, 0.07, "square", 0.07, 0);
+        this.playTone(b * 1.25, 0.08, "square", 0.07, 0.06);
+        this.playTone(b * 1.5, 0.12, "triangle", 0.08, 0.12);
+      }
+      playUrgentRepair() {
+        [587, 784, 988, 1174].forEach((f, i) => this.playTone(f, i === 3 ? 0.14 : 0.06, "square", 0.08, i * 0.05));
+      }
+      playErrorBeep(urgent) {
+        if (urgent) {
+          this.playTone(880, 0.09, "sawtooth", 0.07, 0);
+          this.playTone(660, 0.09, "sawtooth", 0.07, 0.10);
+          this.playTone(880, 0.11, "sawtooth", 0.07, 0.20);
+        } else {
+          this.playTone(440, 0.12, "sawtooth", 0.06, 0);
+          this.playTone(311, 0.16, "square", 0.05, 0.05);
+        }
+      }
+      playFail() {
+        this.playTone(220, 0.14, "sawtooth", 0.09, 0, 140);
+        this.playTone(150, 0.22, "sawtooth", 0.09, 0.12, 80);
+        this.playNoise(0.15, 0.05, 0.05);
+      }
+      playFakeClick() {
+        this.playTone(400, 0.09, "triangle", 0.08, 0, 290);
+        this.playTone(280, 0.16, "sawtooth", 0.07, 0.09, 170);
+      }
+      playNag() {
+        this.playTone(740, 0.06, "square", 0.07, 0);
+        this.playTone(740, 0.06, "square", 0.07, 0.08);
+        this.playTone(988, 0.14, "square", 0.07, 0.16);
+      }
+      playGlug() {
+        this.playTone(260, 0.08, "sine", 0.08, 0, 420);
+        this.playTone(300, 0.09, "sine", 0.08, 0.10, 480);
+      }
+      playBonzaiAppear() {
+        this.playTone(420, 0.07, "triangle", 0.07, 0, 560);
+        this.playTone(540, 0.07, "triangle", 0.07, 0.08, 720);
+        this.playTone(660, 0.10, "square", 0.05, 0.16, 880);
+      }
+      playBonzaiDismiss() {
+        this.playTone(720, 0.08, "square", 0.07, 0, 220);
+        this.playTone(960, 0.10, "triangle", 0.07, 0.06, 1280);
+      }
+      playModem() {
+        for (let i = 0; i < 6; i++) this.playTone(randRange(700, 2400), 0.05, "square", 0.04, i * 0.05);
+        this.playNoise(0.22, 0.04, 0.28);
+      }
+      playAlarm() {
+        this.playTone(920, 0.1, "square", 0.07, 0);
+        this.playTone(620, 0.1, "square", 0.07, 0.11);
+      }
+      playVictory() {
+        [523, 659, 784, 1046, 784, 1046, 1318].forEach((n, i) => this.playTone(n, 0.16, "square", 0.08, i * 0.11));
+      }
+      playGameOver() {
+        [392, 370, 349, 311, 261, 196].forEach((n, i) => this.playTone(n, 0.22, "sawtooth", 0.08, i * 0.18, n * 0.85));
+        this.playNoise(0.4, 0.07, 0.9);
+      }
+
+      updateMusic(dt, panic, progress) {
+        if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+        const urgency = clamp(panic / 100 * 0.6 + progress * 0.4, 0, 1);
+        const stepDur = 0.22 - urgency * 0.085;
+        this.musicTimer += dt;
+        if (this.musicTimer >= stepDur) {
+          this.musicTimer -= stepDur;
+          const bass = this.bassPattern[this.stepIndex % this.bassPattern.length];
+          const lead = this.leadPattern[this.stepIndex % this.leadPattern.length];
+          this.playTone(this.midiToFreq(bass), stepDur * 0.8, "triangle", 0.032);
+          if (lead > 0) {
+            const detune = panic > 65 ? randRange(-8, 8) : 0;
+            this.playTone(this.midiToFreq(lead) + detune, stepDur * 0.7, "square", 0.022);
+          }
+          if (this.stepIndex % 4 === 2) this.playNoise(0.03, 0.015);
+          this.stepIndex++;
+        }
+      }
+    }
+
+    // =========================================================================
+    // WIN98 RETRO UI & PIXEL HELPERS
+    // =========================================================================
+    const UI = {
+      drawBevelBox(ctx, x, y, w, h, fill = "#c0c0c0", sunken = false) {
+        ctx.fillStyle = fill;
+        ctx.fillRect(x, y, w, h);
+        const l1 = sunken ? "#808080" : "#ffffff", l2 = sunken ? "#404040" : "#dfdfdf";
+        const d1 = sunken ? "#ffffff" : "#404040", d2 = sunken ? "#dfdfdf" : "#808080";
+        ctx.fillStyle = l1; ctx.fillRect(x, y, w, 2); ctx.fillRect(x, y, 2, h);
+        ctx.fillStyle = d1; ctx.fillRect(x, y + h - 2, w, 2); ctx.fillRect(x + w - 2, y, 2, h);
+        ctx.fillStyle = l2; ctx.fillRect(x + 2, y + 2, w - 4, 1); ctx.fillRect(x + 2, y + 2, 1, h - 4);
+        ctx.fillStyle = d2; ctx.fillRect(x + 2, y + h - 3, w - 4, 1); ctx.fillRect(x + w - 3, y + 2, 1, h - 4);
+      },
+
+      drawButton(ctx, rect, label, opts = {}) {
+        const { bg = "#c0c0c0", fg = "#000000", font = "bold 12px 'Courier New', monospace", pressed = false, flash = false } = opts;
+        const fill = flash ? (Math.floor(performance.now() / 160) % 2 === 0 ? "#ffff00" : "#ff4040") : bg;
+        this.drawBevelBox(ctx, rect.x, rect.y, rect.w, rect.h, fill, pressed);
+        ctx.fillStyle = flash ? "#000000" : fg;
+        ctx.font = font; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        const o = pressed ? 1 : 0;
+        ctx.fillText(label, rect.x + rect.w / 2 + o, rect.y + rect.h / 2 + o);
+      },
+
+      drawWindowFrame(ctx, x, y, w, h, title, c1 = "#000080", c2 = "#1084d0", closeBtn = true) {
+        this.drawBevelBox(ctx, x, y, w, h, "#c0c0c0", false);
+        const grad = ctx.createLinearGradient(x + 4, y + 4, x + w - 4, y + 4);
+        grad.addColorStop(0, c1); grad.addColorStop(1, c2);
+        ctx.fillStyle = grad; ctx.fillRect(x + 4, y + 4, w - 8, 20);
+        ctx.fillStyle = "#ffffff"; ctx.font = "bold 12px 'Courier New', monospace";
+        ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        ctx.fillText(title, x + 9, y + 14);
+        if (closeBtn) {
+          const bx = x + w - 22, by = y + 6;
+          this.drawBevelBox(ctx, bx, by, 16, 16, "#c0c0c0", false);
+          ctx.fillStyle = "#000000"; ctx.font = "bold 11px 'Courier New', monospace"; ctx.textAlign = "center";
+          ctx.fillText("X", bx + 8, by + 8);
+          return { x: bx, y: by, w: 16, h: 16 };
+        }
+        return null;
+      },
+
+      drawPixelIcon(ctx, type, x, y) {
+        ctx.save(); ctx.translate(x, y);
+        if (type === "warning") {
+          ctx.fillStyle = "#000"; ctx.beginPath(); ctx.moveTo(12,1); ctx.lineTo(23,21); ctx.lineTo(1,21); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = "#ffcc00"; ctx.beginPath(); ctx.moveTo(12,3); ctx.lineTo(21,19); ctx.lineTo(3,19); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = "#000"; ctx.fillRect(11,8,2,6); ctx.fillRect(11,16,2,2);
+        } else if (type === "error") {
+          ctx.fillStyle = "#a00"; ctx.fillRect(4,2,16,20); ctx.fillRect(2,4,20,16);
+          ctx.fillStyle = "#f22"; ctx.fillRect(5,4,14,16);
+          ctx.fillStyle = "#fff";
+          for (let i = 0; i < 8; i++) { ctx.fillRect(7+i,7+i,2,2); ctx.fillRect(15-i,7+i,2,2); }
+        } else if (type === "computer") {
+          ctx.fillStyle = "#808080"; ctx.fillRect(2,2,20,15);
+          ctx.fillStyle = "#040"; ctx.fillRect(4,4,16,11);
+          ctx.fillStyle = "#0f4"; ctx.fillRect(6,6,8,2); ctx.fillRect(6,10,5,2);
+          ctx.fillStyle = "#c0c0c0"; ctx.fillRect(8,17,8,2); ctx.fillRect(4,19,16,3);
+        }
+        ctx.restore();
+      },
+
+      drawPixelCursor(ctx, x, y, ghost = false) {
+        ctx.save(); ctx.translate(Math.round(x), Math.round(y));
+        if (ghost) ctx.globalAlpha = 0.35;
+        ctx.fillStyle = "#000000";
+        ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,18); ctx.lineTo(5,14); ctx.lineTo(9,22); ctx.lineTo(12,20); ctx.lineTo(8,13); ctx.lineTo(14,13); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = ghost ? "#ff88ff" : "#ffffff";
+        ctx.beginPath(); ctx.moveTo(1.5,2.5); ctx.lineTo(1.5,15.5); ctx.lineTo(5.2,12.2); ctx.lineTo(9.2,19.8); ctx.lineTo(10.7,19); ctx.lineTo(6.8,11.6); ctx.lineTo(11.8,11.6); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+    };
+
+    // =========================================================================
+    // BONZAI BUDDY WALKING DESKTOP NUISANCE
+    // =========================================================================
+    class BonzaiBuddy {
+      constructor() { this.reset(); }
+
+      reset() {
+        this.active = false;
+        this.x = -50;
+        this.y = 320;
+        this.dir = 1;
+        this.speed = 74;
+        this.walkPhase = 0;
+        this.spawnCooldown = randRange(12, 18);
+        this.phrase = BONZAI_QUOTES[0];
+        this.giggleTimer = 0;
+      }
+
+      getCloseButtonRect() {
+        return { x: this.x - 10, y: this.y - 54, w: 20, h: 20 };
+      }
+
+      getBodyRect() {
+        return { x: this.x - 24, y: this.y - 30, w: 48, h: 62 };
+      }
+
+      spawn() {
+        this.active = true;
+        this.dir = Math.random() < 0.5 ? 1 : -1;
+        this.x = this.dir === 1 ? -40 : LOGICAL_W + 40;
+        this.y = randInt(205, 460); // Walks across the terminal area!
+        this.speed = randRange(66, 90);
+        this.walkPhase = 0;
+        this.phrase = pickRandom(BONZAI_QUOTES);
+        this.giggleTimer = 0;
+      }
+
+      update(dt) {
+        if (!this.active) {
+          this.spawnCooldown -= dt;
+          if (this.spawnCooldown <= 0) {
+            this.spawn();
+            this.spawnCooldown = randRange(20, 32);
+            return "SPAWNED";
+          }
+          return null;
+        }
+
+        if (this.giggleTimer > 0) this.giggleTimer -= dt;
+        this.x += this.dir * this.speed * dt;
+        this.walkPhase += dt * 11;
+
+        if ((this.dir === 1 && this.x > LOGICAL_W + 65) || (this.dir === -1 && this.x < -65)) {
+          this.active = false;
+        }
+        return null;
+      }
+
+      handleClick(dispX, dispY, trueX, trueY) {
+        if (!this.active) return null;
+
+        // Slightly padded hit area around the [X] above his head so drunken clicking feels fair
+        const xBtn = this.getCloseButtonRect();
+        const xHit = { x: xBtn.x - 4, y: xBtn.y - 4, w: xBtn.w + 8, h: xBtn.h + 8 };
+        if (pointInRect(dispX, dispY, xHit) || pointInRect(trueX, trueY, xHit)) {
+          this.active = false;
+          return { type: "DISMISSED", x: this.x, y: this.y - 40 };
+        }
+
+        // Clicking his body makes him mock you
+        const body = this.getBodyRect();
+        if (pointInRect(dispX, dispY, body)) {
+          this.giggleTimer = 1.6;
+          this.phrase = "Hehe! Click the [X] above my head!";
+          return { type: "POKED", x: this.x, y: this.y - 20 };
+        }
+        return null;
+      }
+
+      draw(ctx, time) {
+        if (!this.active) return;
+
+        const bob = Math.abs(Math.sin(this.walkPhase)) * 3;
+        const legSwing = Math.sin(this.walkPhase) * 6;
+        const armSwing = Math.cos(this.walkPhase) * 6;
+        const px = Math.round(this.x);
+        const py = Math.round(this.y - bob);
+
+        ctx.save();
+
+        // Ground shadow
+        ctx.fillStyle = "rgba(0,0,0,0.38)";
+        ctx.fillRect(px - 18, Math.round(this.y) + 27, 36, 6);
+
+        // Legs (animated stomp)
+        ctx.fillStyle = "#5c258d";
+        ctx.fillRect(px - 13, py + 14 + legSwing * 0.5, 9, 15);
+        ctx.fillRect(px + 4, py + 14 - legSwing * 0.5, 9, 15);
+        // Feet
+        ctx.fillStyle = "#3f1466";
+        ctx.fillRect(px - 15, py + 26 + legSwing * 0.5, 12, 5);
+        ctx.fillRect(px + 3, py + 26 - legSwing * 0.5, 12, 5);
+
+        // Swinging arms
+        ctx.fillStyle = "#6c2eb9";
+        ctx.fillRect(px - 22, py - 4 - armSwing * 0.6, 8, 19);
+        ctx.fillRect(px + 14, py - 4 + armSwing * 0.6, 8, 19);
+        // Hands
+        ctx.fillStyle = "#d9a7c7";
+        ctx.fillRect(px - 22, py + 13 - armSwing * 0.6, 7, 5);
+        ctx.fillRect(px + 15, py + 13 + armSwing * 0.6, 7, 5);
+
+        // Purple Gorilla Torso
+        ctx.fillStyle = "#6c2eb9";
+        ctx.fillRect(px - 15, py - 8, 30, 25);
+        // Lighter purple/lavender belly
+        ctx.fillStyle = "#c9a0dc";
+        ctx.fillRect(px - 10, py - 4, 20, 17);
+
+        // Ears
+        ctx.fillStyle = "#6c2eb9";
+        ctx.fillRect(px - 18, py - 24, 6, 8);
+        ctx.fillRect(px + 12, py - 24, 6, 8);
+        ctx.fillStyle = "#d9a7c7";
+        ctx.fillRect(px - 16, py - 22, 3, 4);
+        ctx.fillRect(px + 13, py - 22, 3, 4);
+
+        // Head
+        ctx.fillStyle = "#7a36cc";
+        ctx.fillRect(px - 13, py - 30, 26, 22);
+        // Tuft of hair
+        ctx.fillStyle = "#4d1b87";
+        ctx.fillRect(px - 4, py - 33, 8, 4);
+
+        // Face mask / muzzle
+        ctx.fillStyle = "#e6bfd8";
+        ctx.fillRect(px - 10, py - 23, 20, 14);
+
+        // Eyes (blink periodically)
+        const blinking = Math.floor(time * 2.5) % 11 === 0;
+        if (blinking) {
+          ctx.fillStyle = "#000000";
+          ctx.fillRect(px - 7, py - 21, 5, 2);
+          ctx.fillRect(px + 2, py - 21, 5, 2);
+        } else {
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(px - 7, py - 23, 5, 5);
+          ctx.fillRect(px + 2, py - 23, 5, 5);
+          ctx.fillStyle = "#000000";
+          const lookShift = this.dir === 1 ? 2 : 0;
+          ctx.fillRect(px - 7 + lookShift, py - 22, 3, 3);
+          ctx.fillRect(px + 2 + lookShift, py - 22, 3, 3);
+        }
+
+        // Nose & Cheeky Grin
+        ctx.fillStyle = "#4d1b87";
+        ctx.fillRect(px - 2, py - 17, 4, 2);
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(px - 6, py - 13, 12, 3);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(px - 5, py - 13, 10, 1);
+
+        // Speech bubble beside Bonzai Buddy (kept inside screen bounds)
+        const bubbleW = 176;
+        const bubbleH = 44;
+        const bx = this.x < 540 ? clamp(px + 26, 8, LOGICAL_W - bubbleW - 8) : clamp(px - bubbleW - 26, 8, LOGICAL_W - bubbleW - 8);
+        const by = clamp(py - 56, 94, 505);
+
+        ctx.fillStyle = "#ffffe1";
+        ctx.fillRect(bx, by, bubbleW, bubbleH);
+        ctx.strokeStyle = "#000000";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(bx, by, bubbleW, bubbleH);
+
+        ctx.fillStyle = this.giggleTimer > 0 ? "#aa0000" : "#000000";
+        ctx.font = "bold 10px 'Courier New', monospace";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        wrapText(ctx, this.phrase, bubbleW - 12).slice(0, 3).forEach((ln, i) => {
+          ctx.fillText(ln, bx + 6, by + 5 + i * 12);
+        });
+
+        // Chunky Win98 [X] dismiss button floating directly above his head!
+        const closeRect = this.getCloseButtonRect();
+        UI.drawBevelBox(ctx, closeRect.x, closeRect.y, closeRect.w, closeRect.h, "#cc2222", false);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 13px 'Courier New', monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("X", closeRect.x + closeRect.w / 2, closeRect.y + closeRect.h / 2 + 1);
+
+        ctx.restore();
+      }
+    }
+
+    // =========================================================================
+    // TERMINAL NODE CLASS (3x3 GRID)
+    // =========================================================================
+    class Terminal {
+      constructor(id, name, x, y, w, h) {
+        this.id = id; this.name = name; this.rect = { x, y, w, h }; this.reset();
+      }
+      reset() {
+        this.state = "HEALTHY"; this.fault = null; this.secondaryFault = null;
+        this.timer = 0; this.maxTimer = 10; this.clicksRequired = 1; this.clicksRemaining = 0;
+        this.offlineTimer = 0; this.flashTimer = 0; this.flashText = ""; this.flashColor = "#00ff44";
+        this.hexSeed = randInt(1000, 9999); this.shakeTimer = 0;
+      }
+      assignFault(faultDef, duration, isFake = false, secondaryFault = null) {
+        this.state = "FAULT";
+        this.fault = { ...faultDef, isFake };
+        this.secondaryFault = secondaryFault;
+        this.timer = duration; this.maxTimer = duration;
+        this.clicksRequired = (!isFake && faultDef.doubleClick) ? 2 : 1;
+        this.clicksRemaining = this.clicksRequired;
+      }
+      setOffline(duration) {
+        if (this.state === "FAULT") { this.fault = null; this.secondaryFault = null; }
+        this.state = "OFFLINE"; this.offlineTimer = duration;
+      }
+      update(dt) {
+        if (this.flashTimer > 0) this.flashTimer -= dt;
+        if (this.shakeTimer > 0) this.shakeTimer -= dt;
+        if (this.state === "OFFLINE") {
+          if ((this.offlineTimer -= dt) <= 0) this.state = "HEALTHY";
+          return null;
+        }
+        if (this.state === "FAULT") {
+          this.timer -= dt;
+          if (this.timer <= 0) {
+            const exp = this.fault;
+            this.state = "HEALTHY"; this.fault = null; this.secondaryFault = null;
+            if (exp.isFake) {
+              this.flashText = "HOAX EXPIRED"; this.flashColor = "#00ffcc"; this.flashTimer = 0.6;
+              return { type: "FAKE_EXPIRED" };
+            }
+            this.flashText = "CRASHED!"; this.flashColor = "#ff2222"; this.flashTimer = 0.9; this.shakeTimer = 0.45;
+            return { type: "FAULT_EXPIRED", urgent: exp.urgent };
+          }
+        }
+        return null;
+      }
+      handleClick() {
+        if (this.state !== "FAULT") return { type: "EMPTY_CLICK" };
+        if (this.fault.isFake) {
+          this.state = "HEALTHY"; this.fault = null; this.secondaryFault = null;
+          this.flashText = "SUCKER! HOAX!"; this.flashColor = "#ff66ff"; this.flashTimer = 1.0; this.shakeTimer = 0.35;
+          return { type: "FAKE_CLICKED" };
+        }
+        this.clicksRemaining--;
+        if (this.clicksRemaining > 0) { this.shakeTimer = 0.15; return { type: "PARTIAL_REPAIR", remaining: this.clicksRemaining }; }
+        const wasUrgent = this.fault.urgent, hadDouble = this.clicksRequired > 1, hadSecondary = !!this.secondaryFault;
+        this.state = "HEALTHY"; this.fault = null; this.secondaryFault = null;
+        this.flashText = wasUrgent ? "CRISIS AVERTED!" : "REPAIRED!";
+        this.flashColor = "#33ff66"; this.flashTimer = 0.75;
+        return { type: "REPAIRED", urgent: wasUrgent, hadDouble, hadSecondary };
+      }
+      draw(ctx, time, panic, drunkenness) {
+        const { x, y, w, h } = this.rect;
+        const px = x + (this.shakeTimer > 0 ? randRange(-3, 3) : 0);
+        const py = y + (this.shakeTimer > 0 ? randRange(-3, 3) : 0);
+
+        let barStart = "#404040", barEnd = "#707070";
+        if (this.state === "FAULT") {
+          if (this.fault.isFake) { barStart = "#660066"; barEnd = "#aa22aa"; }
+          else if (this.fault.urgent) { barStart = Math.floor(time * 8) % 2 === 0 ? "#aa0000" : "#ff2200"; barEnd = "#660000"; }
+          else { barStart = "#000080"; barEnd = "#1084d0"; }
+        } else if (this.state === "HEALTHY") { barStart = "#004400"; barEnd = "#007722"; }
+
+        UI.drawWindowFrame(ctx, px, py, w, h, this.name, barStart, barEnd, false);
+        const mx = px + 6, my = py + 27, mw = w - 12, mh = h - 33;
+        UI.drawBevelBox(ctx, mx, my, mw, mh, "#061408", true);
+
+        ctx.save(); ctx.beginPath(); ctx.rect(mx + 2, my + 2, mw - 4, mh - 4); ctx.clip();
+        if (this.state === "OFFLINE") {
+          ctx.fillStyle = "#111"; ctx.fillRect(mx + 2, my + 2, mw - 4, mh - 4);
+          for (let i = 0; i < 40; i++) {
+            ctx.fillStyle = Math.random() > 0.5 ? "#999" : "#444";
+            ctx.fillRect(mx + 4 + randRange(0, mw - 12), my + 4 + randRange(0, mh - 10), randRange(4, 16), 2);
+          }
+          ctx.fillStyle = "#ffcc00"; ctx.font = "bold 13px 'Courier New', monospace"; ctx.textAlign = "center";
+          ctx.fillText("NO SIGNAL", mx + mw / 2, my + mh / 2 - 6);
+          ctx.font = "10px 'Courier New', monospace"; ctx.fillText("POWER SURGE...", mx + mw / 2, my + mh / 2 + 10);
+        } else if (this.state === "HEALTHY") {
+          ctx.fillStyle = "#061808"; ctx.fillRect(mx + 2, my + 2, mw - 4, mh - 4);
+          ctx.fillStyle = "#1fd63a"; ctx.font = "10px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top";
+          const tick = Math.floor(time * 2 + this.id);
+          ctx.fillText("C:\\SYS> CHKDSK /Y2K", mx + 6, my + 6);
+          ctx.fillText("MEM: 640K OK", mx + 6, my + 19);
+          ctx.fillText(`HEX: 0x${((this.hexSeed + tick * 17) % 65535).toString(16).toUpperCase().padStart(4, "0")}`, mx + 6, my + 32);
+          if (this.flashTimer > 0) {
+            ctx.fillStyle = this.flashColor; ctx.font = "bold 13px 'Courier New', monospace"; ctx.textAlign = "center";
+            ctx.fillText(this.flashText, mx + mw / 2, my + 62);
+          } else {
+            ctx.fillStyle = "#44ff66"; ctx.font = "bold 12px 'Courier New', monospace";
+            ctx.fillText("STATUS: OPERATIONAL", mx + 6, my + 56);
+            if (Math.floor(time * 2.5) % 2 === 0) ctx.fillRect(mx + 6, my + 74, 7, 11);
+          }
+        } else if (this.state === "FAULT") {
+          const isBsod = this.fault.bsod, isFake = this.fault.isFake, isUrgent = this.fault.urgent;
+          const blink = Math.floor(time * (isUrgent ? 8 : 4)) % 2 === 0;
+          let bg = "#440000";
+          if (isBsod) bg = "#0000aa";
+          else if (isFake) bg = "#32083a";
+          else if (isUrgent) bg = blink ? "#880000" : "#550000";
+          ctx.fillStyle = bg; ctx.fillRect(mx + 2, my + 2, mw - 4, mh - 4);
+
+          const ghostShift = drunkenness > 0.35 ? Math.sin(time * 9 + this.id) * (drunkenness * 3.5) : 0;
+          ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.font = "bold 11px 'Courier New', monospace";
+          const titleLines = wrapText(ctx, this.fault.title, mw - 14);
+          let textY = my + 8;
+          for (const line of titleLines.slice(0, 2)) {
+            if (ghostShift !== 0) {
+              ctx.fillStyle = "rgba(255,255,0,0.35)"; ctx.fillText(line, mx + mw / 2 + ghostShift, textY + 1);
+            }
+            ctx.fillStyle = isUrgent ? "#ffff00" : (isFake ? "#ff88ff" : "#ffffff");
+            ctx.fillText(line, mx + mw / 2, textY); textY += 13;
+          }
+          ctx.font = "9px 'Courier New', monospace";
+          ctx.fillStyle = isBsod ? "#cccccc" : (isFake ? "#ffaaff" : "#ffcccc");
+          ctx.fillText(wrapText(ctx, this.fault.sub, mw - 12)[0] || "", mx + mw / 2, textY + 2);
+          if (this.secondaryFault) {
+            ctx.fillStyle = "#ff9900"; ctx.font = "bold 9px 'Courier New', monospace";
+            ctx.fillText("+ " + this.secondaryFault.title.slice(0, 22), mx + mw / 2, textY + 15);
+          }
+
+          const badgeY = my + mh - 38;
+          if (isFake) {
+            ctx.fillStyle = "#220028"; ctx.fillRect(mx + 14, badgeY, mw - 28, 15);
+            ctx.fillStyle = "#ff77ff"; ctx.font = "bold 10px 'Courier New', monospace";
+            ctx.fillText("IGNORE! FAKE ALERT", mx + mw / 2, badgeY + 3);
+          } else if (this.clicksRemaining > 1) {
+            ctx.fillStyle = "#ffff00"; ctx.fillRect(mx + 14, badgeY, mw - 28, 15);
+            ctx.fillStyle = "#000000"; ctx.font = "bold 10px 'Courier New', monospace";
+            ctx.fillText(`CLICK ${this.clicksRemaining}x TO REBOOT!`, mx + mw / 2, badgeY + 3);
+          } else {
+            ctx.fillStyle = isUrgent ? "#ff3300" : "#ffffff"; ctx.fillRect(mx + 22, badgeY, mw - 44, 15);
+            ctx.fillStyle = isUrgent ? "#ffffff" : "#000000"; ctx.font = "bold 10px 'Courier New', monospace";
+            ctx.fillText(isUrgent ? "URGENT! CLICK NOW!" : "CLICK TO REPAIR", mx + mw / 2, badgeY + 3);
+          }
+
+          const ratio = clamp(this.timer / this.maxTimer, 0, 1), barW = mw - 16;
+          ctx.fillStyle = "#220000"; ctx.fillRect(mx + 8, my + mh - 18, barW, 11);
+          ctx.fillStyle = ratio > 0.5 ? "#00ff44" : (ratio > 0.25 ? "#ffcc00" : "#ff2222");
+          ctx.fillRect(mx + 8, my + mh - 18, Math.floor(barW * ratio), 11);
+          ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1; ctx.strokeRect(mx + 8, my + mh - 18, barW, 11);
+          ctx.fillStyle = "#ffffff"; ctx.font = "bold 9px 'Courier New', monospace";
+          ctx.fillText(this.timer.toFixed(1) + "s", mx + mw / 2, my + mh - 17);
+        }
+        if (panic > 50 && Math.random() < (panic - 45) * 0.004) {
+          ctx.fillStyle = "rgba(255,255,255,0.25)";
+          ctx.fillRect(mx + 2, my + randRange(4, mh - 8), mw - 4, randRange(1, 3));
+        }
+        ctx.restore();
+      }
+    }
+
+    // =========================================================================
+    // DRUNKENNESS & THUNDERBIRD MECHANIC
+    // =========================================================================
+    class DrunkennessSystem {
+      constructor() { this.reset(); }
+      reset() {
+        this.level = 0.14; this.bottleFill = 0.86; this.surgeTimer = 0;
+        this.clarityTimer = 0; this.nextClarityCooldown = 18;
+        this.blackoutTimer = 0; this.nextBlackoutCooldown = 20;
+        this.wobbleX = 0; this.wobbleY = 0; this.driftX = 0; this.driftY = 0;
+        this.hiccupTimer = 0; this.hiccupVelX = 0; this.hiccupVelY = 0;
+        this.screenTilt = 0; this.swimX = 0; this.swimY = 0;
+        this.doubleVisionAlpha = 0; this.doubleVisionDx = 0; this.doubleVisionDy = 0;
+      }
+      triggerThunderbirdSurge(dur = 6.5) {
+        this.surgeTimer = Math.max(this.surgeTimer, dur); this.clarityTimer = 0;
+        this.bottleFill = Math.max(0.05, this.bottleFill - 0.08);
+      }
+      getEffectiveLevel() {
+        if (this.clarityTimer > 0) return Math.max(0.08, this.level * 0.22);
+        return clamp(this.level + (this.surgeTimer > 0 ? 0.28 : 0), 0, 1);
+      }
+      getStatusLabel() {
+        if (this.clarityTimer > 0) return "LUCID MOMENT!";
+        const l = this.getEffectiveLevel();
+        if (l < 0.25) return "TIPSY";
+        if (l < 0.45) return "SQUFFY";
+        if (l < 0.65) return "PISSED";
+        if (l < 0.85) return "RAT-ARSED";
+        return "COMPLETELY WRECKED";
+      }
+      update(dt, progress, time) {
+        this.level = clamp(0.14 + progress * 0.78, 0.14, 0.94);
+        this.bottleFill = clamp(1 - this.level, 0.04, 0.92);
+        if (this.surgeTimer > 0) this.surgeTimer -= dt;
+
+        if (this.clarityTimer > 0) this.clarityTimer -= dt;
+        else if ((this.nextClarityCooldown -= dt) <= 0 && this.level > 0.35 && this.surgeTimer <= 0) {
+          this.clarityTimer = 4.2; this.nextClarityCooldown = randRange(18, 25);
+        }
+
+        const eff = this.getEffectiveLevel();
+        if (this.blackoutTimer > 0) this.blackoutTimer -= dt;
+        else if (eff > 0.52 && (this.nextBlackoutCooldown -= dt) <= 0) {
+          this.blackoutTimer = randRange(0.28, 0.55); this.nextBlackoutCooldown = randRange(12, 20);
+        }
+
+        this.hiccupTimer -= dt;
+        if (this.hiccupTimer <= 0 && eff > 0.32 && this.clarityTimer <= 0) {
+          this.hiccupTimer = randRange(2.4, 5.5) * (1.2 - eff * 0.5);
+          const a = randRange(0, Math.PI * 2), m = eff * 18;
+          this.hiccupVelX = Math.cos(a) * m; this.hiccupVelY = Math.sin(a) * m;
+        }
+        this.hiccupVelX *= Math.pow(0.08, dt); this.hiccupVelY *= Math.pow(0.08, dt);
+
+        const amp = eff * 20;
+        this.driftX = Math.sin(time * 1.4) * (eff * 11) + Math.cos(time * 0.7) * (eff * 5);
+        this.driftY = Math.cos(time * 1.2) * (eff * 9) + Math.sin(time * 0.9) * (eff * 4);
+        this.wobbleX = Math.sin(time * 5.2) * amp * 0.55 + this.driftX + this.hiccupVelX;
+        this.wobbleY = Math.cos(time * 4.7) * amp * 0.55 + this.driftY + this.hiccupVelY;
+
+        const dist = Math.hypot(this.wobbleX, this.wobbleY);
+        if (dist > 25) { this.wobbleX = (this.wobbleX / dist) * 25; this.wobbleY = (this.wobbleY / dist) * 25; }
+
+        if (eff > 0.25) {
+          this.screenTilt = Math.sin(time * 0.85) * ((eff - 0.2) * 0.042);
+          this.swimX = Math.sin(time * 1.6) * (eff * 5.5);
+          this.swimY = Math.cos(time * 1.3) * (eff * 4.5);
+        } else { this.screenTilt = 0; this.swimX = 0; this.swimY = 0; }
+
+        if (eff > 0.55 || this.surgeTimer > 0) {
+          const pulse = Math.max(0, Math.sin(time * 2.1));
+          this.doubleVisionAlpha = clamp((eff - 0.45) * 0.48 * pulse + (this.surgeTimer > 0 ? 0.22 : 0), 0, 0.42);
+          this.doubleVisionDx = Math.sin(time * 3.1) * (8 + eff * 8);
+          this.doubleVisionDy = Math.cos(time * 2.7) * (4 + eff * 5);
+        } else this.doubleVisionAlpha = 0;
+      }
+      getDisplayCursor(tx, ty) {
+        return { x: clamp(tx + this.wobbleX, 0, LOGICAL_W - 2), y: clamp(ty + this.wobbleY, 0, LOGICAL_H - 2) };
+      }
+    }
+
+    // =========================================================================
+    // POPUP, SPECIAL EVENTS & SHAREWARE NAG MANAGER
+    // =========================================================================
+    class PopupManager {
+      constructor() { this.reset(); }
+      reset() {
+        this.activeModal = null; this.toast = null; this.modalCooldown = 11;
+        this.nextToastCooldown = 7; this.nagCount = 0; this.footerIndex = 0; this.footerTimer = 0;
+      }
+      spawnToast(title, message, duration = 4.2, color = "#000080") { this.toast = { title, message, timer: duration, color }; }
+      spawnRandomToast() { this.spawnToast("BRAIN NOTIFICATION", pickRandom(THUNDERBIRD_MESSAGES), 4.4, "#4b006e"); }
+
+      spawnSharewareNag(forceSpecific = null) {
+        this.nagCount++;
+        const kind = forceSpecific || pickRandom(["EXPIRED", "NAG", "UPGRADE", "GENERIC_A", "GENERIC_B"]);
+        const x = randInt(110, 320), y = randInt(135, 255);
+        if (kind === "EXPIRED") {
+          this.activeModal = {
+            kind: "SHAREWARE", x, y, w: 340, h: 175, title: "SHAREWARE NOTICE - TRIAL EXPIRED", titleColor: "#800000",
+            lines: ["YOUR SHAREWARE LICENCE HAS EXPIRED.", "PLEASE REGISTER TO CONTINUE.", "(OR CLICK THE TINY BUTTON BELOW.)"],
+            fakeTimer: 9.9, hasRegisterBtn: true, dismissLabel: "Continue Unregistered", icon: "warning"
+          };
+        } else if (kind === "NAG") {
+          this.activeModal = {
+            kind: "SHAREWARE", x, y, w: 345, h: 175, title: "Y2K PANIC! - NAG SCREEN", titleColor: "#000080",
+            lines: ["THANK YOU FOR ENJOYING Y2K PANIC!", "WHY NOT REGISTER YOUR COPY?", "ONLY £9.99!"],
+            fakeTimer: 15.0, hasRegisterBtn: true, dismissLabel: "Continue Unregistered", icon: "computer"
+          };
+        } else if (kind === "UPGRADE") {
+          this.activeModal = {
+            kind: "SHAREWARE", x, y, w: 360, h: 210, title: "UPGRADE TO Y2K PANIC! GOLD EDITION", titleColor: "#886600",
+            lines: [
+              "UPGRADE TO Y2K PANIC! GOLD EDITION.", "FEATURES INCLUDE:",
+              "- Better mouse accuracy.   - Reduced drunkenness.",
+              "- Actual technical support. - A working printer.", "UPGRADE NOW!"
+            ],
+            fakeTimer: 0, hasRegisterBtn: true, registerLabel: "UPGRADE NOW!", dismissLabel: "Continue Unregistered", icon: "warning"
+          };
+        } else {
+          this.activeModal = {
+            kind: "SHAREWARE", x, y, w: 345, h: 170, title: "UNREGISTERED SHAREWARE v1.03", titleColor: "#000080",
+            lines: [pickRandom(SHAREWARE_MESSAGES), "SUPPORT INDEPENDENT SOFTWARE DEVELOPERS."],
+            fakeTimer: Math.random() < 0.5 ? 12.0 : 0, hasRegisterBtn: true, dismissLabel: "Continue Unregistered", icon: "warning"
+          };
+        }
+      }
+
+      spawnSpecialDialog(type) {
+        const x = randInt(115, 310), y = randInt(140, 250);
+        if (type === "BOSS") {
+          this.activeModal = {
+            kind: "BOSS", x, y, w: 335, h: 155, title: "INCOMING CALL: MANAGEMENT", titleColor: "#800000",
+            lines: ["IT DEPARTMENT. THE BOSS WANTS AN UPDATE.", "He sounds sober and mildly furious."],
+            dismissLabel: "Tell Him Everything Is Fine", icon: "error"
+          };
+        } else if (type === "PRINTER") {
+          this.activeModal = {
+            kind: "PRINTER", x, y, w: 345, h: 160, title: "EPSON STYLUS SPOOLER ERROR", titleColor: "#000080",
+            lines: ["PC LOAD LETTER: TRAY 2 ON FIRE.", "4,092 PAGES QUEUED FOR NO REASON."],
+            dismissLabel: "Kick Printer & Dismiss", icon: "warning"
+          };
+        } else if (type === "WRONG_WINDOW") {
+          this.activeModal = {
+            kind: "WRONG_WINDOW", x, y, w: 350, h: 170, title: "CONGRATULATIONS! WINNER!", titleColor: "#008000",
+            lines: ["YOU HAVE WON A FREE HOLIDAY TO BOGNOR REGIS!", "CLICK CLAIM PRIZE NOW TO COLLECT!"],
+            hasRegisterBtn: true, registerLabel: "CLAIM FREE HOLIDAY!", dismissLabel: "No Thanks (Close)", icon: "warning"
+          };
+        } else if (type === "IT_MANAGER") {
+          this.activeModal = {
+            kind: "IT_MANAGER", x, y, w: 335, h: 160, title: "IT MANAGER INSTANT MESSAGE", titleColor: "#004488",
+            lines: ["\"Have you tried turning it off and on again?\"", "(Replying wastes precious seconds...)"],
+            dismissLabel: "Sigh & Dismiss (-2s)", icon: "computer"
+          };
+        }
+      }
+
+      update(dt) {
+        if ((this.footerTimer += dt) > 6.5) { this.footerTimer = 0; this.footerIndex = (this.footerIndex + 1) % 3; }
+        if (this.toast && (this.toast.timer -= dt) <= 0) this.toast = null;
+        if (this.activeModal) {
+          if (this.activeModal.fakeTimer > 0) this.activeModal.fakeTimer = Math.max(0.1, this.activeModal.fakeTimer - dt);
+          if (this.activeModal.registerNoticeTimer > 0) this.activeModal.registerNoticeTimer -= dt;
+        } else this.modalCooldown -= dt;
+        if ((this.nextToastCooldown -= dt) <= 0) { this.spawnRandomToast(); this.nextToastCooldown = randRange(12, 19); }
+      }
+
+      getModalRects(m) {
+        return {
+          regBtn: m.hasRegisterBtn ? { x: m.x + 18, y: m.y + m.h - 44, w: 158, h: 28 } : null,
+          dismissBtn: m.hasRegisterBtn
+            ? { x: m.x + m.w - 156, y: m.y + m.h - 38, w: 142, h: 22 }
+            : { x: m.x + m.w / 2 - 105, y: m.y + m.h - 40, w: 210, h: 26 },
+          closeX: { x: m.x + m.w - 22, y: m.y + 6, w: 16, h: 16 }
+        };
+      }
+
+      handleClick(x, y, trueX, trueY) {
+        if (!this.activeModal) return null;
+        const m = this.activeModal, box = { x: m.x, y: m.y, w: m.w, h: m.h };
+        const { regBtn, dismissBtn, closeX } = this.getModalRects(m);
+        const hit = (r) => pointInRect(x, y, r) || pointInRect(trueX, trueY, r);
+
+        if (regBtn && hit(regBtn)) {
+          if (m.kind === "WRONG_WINDOW") { this.activeModal = null; return { type: "WRONG_WINDOW_TRAP" }; }
+          m.registerNotice = "MODEM BUSY! NO CREDIT CARD SLOT FOUND IN FLOPPY DRIVE.";
+          m.registerNoticeTimer = 2.6;
+          return { type: "REGISTER_ATTEMPT" };
+        }
+        if (hit(dismissBtn) || hit(closeX)) {
+          const kind = m.kind; this.activeModal = null;
+          return { type: "MODAL_DISMISSED", kind };
+        }
+        if (hit(box)) return { type: "MODAL_ABSORBED" };
+        return null;
+      }
+
+      draw(ctx) {
+        if (this.toast) {
+          const tx = 530, ty = 468, tw = 258, th = 74;
+          UI.drawWindowFrame(ctx, tx, ty, tw, th, this.toast.title, this.toast.color, "#000000", false);
+          ctx.fillStyle = "#000000"; ctx.font = "bold 11px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top";
+          wrapText(ctx, this.toast.message, tw - 18).slice(0, 3).forEach((ln, idx) => ctx.fillText(ln, tx + 9, ty + 30 + idx * 13));
+        }
+        if (this.activeModal) {
+          const m = this.activeModal;
+          ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.fillRect(m.x + 6, m.y + 6, m.w, m.h);
+          UI.drawWindowFrame(ctx, m.x, m.y, m.w, m.h, m.title, m.titleColor, "#1084d0", true);
+          UI.drawPixelIcon(ctx, m.icon || "warning", m.x + 14, m.y + 36);
+          ctx.fillStyle = "#000000"; ctx.font = "bold 11px 'Courier New', monospace"; ctx.textAlign = "left"; ctx.textBaseline = "top";
+          let ly = m.y + 34;
+          for (const line of m.lines) { ctx.fillText(line, m.x + 46, ly); ly += 15; }
+          if (m.fakeTimer > 0) {
+            ctx.fillStyle = "#aa0000"; ctx.font = "bold 11px 'Courier New', monospace";
+            ctx.fillText(`TRIAL EXPIRES IN: 00:${String(Math.ceil(m.fakeTimer)).padStart(2, "0")}`, m.x + 46, ly + 4);
+          }
+          if (m.registerNoticeTimer > 0) {
+            ctx.fillStyle = "#aa0000"; ctx.fillRect(m.x + 14, m.y + m.h - 65, m.w - 28, 17);
+            ctx.fillStyle = "#ffffff"; ctx.font = "bold 9px 'Courier New', monospace"; ctx.textAlign = "center";
+            ctx.fillText(m.registerNotice, m.x + m.w / 2, m.y + m.h - 60);
+          }
+          const { regBtn, dismissBtn } = this.getModalRects(m);
+          if (regBtn) UI.drawButton(ctx, regBtn, m.registerLabel || "REGISTER NOW (£9.99)", { flash: true, font: "bold 10px 'Courier New', monospace" });
+          UI.drawButton(ctx, dismissBtn, m.dismissLabel, { font: m.hasRegisterBtn ? "10px 'Courier New', monospace" : "bold 11px 'Courier New', monospace" });
+        }
+      }
+    }
+
+    // =========================================================================
+    // MAIN GAME CONTROLLER
+    // =========================================================================
+    class Game {
+      constructor() {
+        this.canvas = document.getElementById("game-canvas");
+        this.ctx = this.canvas.getContext("2d");
+        this.bufferCanvas = document.createElement("canvas");
+        this.bufferCanvas.width = LOGICAL_W; this.bufferCanvas.height = LOGICAL_H;
+        this.bctx = this.bufferCanvas.getContext("2d");
+
+        this.audio = new AudioEngine();
+        this.drunk = new DrunkennessSystem();
+        this.popups = new PopupManager();
+        this.bonzai = new BonzaiBuddy();
+
+        this.state = GAME_STATES.TITLE;
+        this.highScore = this.loadHighScore();
+        this.lastTime = performance.now();
+        this.totalTime = 0;
+        this.mouse = { x: LOGICAL_W / 2, y: LOGICAL_H / 2, down: false };
+        this.displayCursor = { x: LOGICAL_W / 2, y: LOGICAL_H / 2 };
+
+        this.terminals = [];
+        for (let r = 0; r < 3; r++) {
+          for (let c = 0; c < 3; c++) {
+            const idx = r * 3 + c;
+            this.terminals.push(new Terminal(idx, TERMINAL_NAMES[idx], 14 + c * 194, 96 + r * 148, 184, 140));
+          }
+        }
+        this.resetRunState();
+        this.bindEvents();
+        requestAnimationFrame((t) => this.loop(t));
+      }
+
+      loadHighScore() {
+        try { return parseInt(localStorage.getItem(HIGH_SCORE_KEY) || "0", 10) || 0; }
+        catch { return 0; }
+      }
+      saveHighScore(s) {
+        try { localStorage.setItem(HIGH_SCORE_KEY, String(s)); } catch {}
+      }
+
+      resetRunState() {
+        this.elapsedReal = 0; this.fictionalSeconds = START_FICTIONAL_SECONDS;
+        this.score = 0; this.repairs = 0; this.fails = 0;
+        this.combo = 0; this.comboTimer = 0; this.streak = 0; this.panic = 0;
+        this.spawnTimer = 1.4; this.eventCooldown = 14; this.nagCooldown = 19;
+        this.itStunTimer = 0; this.screenFlashTimer = 0; this.screenFlashColor = "#ffffff";
+        this.endingType = "SUCCESS"; this.floatingTexts = []; this.glitches = [];
+        this.terminals.forEach((t) => t.reset());
+        this.drunk.reset(); this.popups.reset(); this.bonzai.reset();
+      }
+
+      bindEvents() {
+        const updateMousePos = (cx, cy) => {
+          const rect = this.canvas.getBoundingClientRect();
+          this.mouse.x = clamp(((cx - rect.left) / rect.width) * LOGICAL_W, 0, LOGICAL_W);
+          this.mouse.y = clamp(((cy - rect.top) / rect.height) * LOGICAL_H, 0, LOGICAL_H);
+        };
+        this.canvas.addEventListener("mousemove", (e) => updateMousePos(e.clientX, e.clientY));
+        this.canvas.addEventListener("mousedown", (e) => {
+          e.preventDefault(); this.audio.unlock(); updateMousePos(e.clientX, e.clientY);
+          if (e.button === 0) { this.mouse.down = true; this.handleClick(); }
+        });
+        window.addEventListener("mouseup", () => { this.mouse.down = false; });
+        this.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+        window.addEventListener("keydown", (e) => {
+          this.audio.unlock();
+          const k = e.key.toLowerCase();
+          if (k === "m") { this.audio.toggleMute(); this.audio.playKeyClick(); return; }
+          if (k === "p" || k === "escape") {
+            if (this.state === GAME_STATES.PLAYING) { this.state = GAME_STATES.PAUSED; this.audio.playKeyClick(); }
+            else if (this.state === GAME_STATES.PAUSED) { this.state = GAME_STATES.PLAYING; this.audio.playKeyClick(); }
+            return;
+          }
+          if ((k === "enter" || k === " ") && (this.state === GAME_STATES.TITLE || this.state === GAME_STATES.GAMEOVER)) {
+            e.preventDefault(); this.startGame();
+          }
+        });
+      }
+
+      startGame() {
+        this.resetRunState();
+        this.state = GAME_STATES.PLAYING;
+        this.audio.playModem();
+        this.popups.spawnToast("23:45 - SHIFT BEGINS", "Keep all 9 nodes alive until 00:00:00! Avoid fake hoaxes!", 4.8, "#000080");
+      }
+
+      addFloatingText(x, y, text, color = "#33ff66") {
+        this.floatingTexts.push({ x, y, text, color, life: 1.1 });
+      }
+
+      toWorldCoords(sx, sy) {
+        if (this.state !== GAME_STATES.PLAYING) return { x: sx, y: sy };
+        const cx = LOGICAL_W / 2, cy = LOGICAL_H / 2;
+        const dx = sx - cx - this.drunk.swimX, dy = sy - cy - this.drunk.swimY;
+        const cos = Math.cos(-this.drunk.screenTilt), sin = Math.sin(-this.drunk.screenTilt);
+        return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
+      }
+
+      handleClick() {
+        const raw = this.toWorldCoords(this.mouse.x, this.mouse.y);
+        const disp = this.state === GAME_STATES.PLAYING ? this.drunk.getDisplayCursor(raw.x, raw.y) : raw;
+
+        if (this.state === GAME_STATES.TITLE) {
+          if (pointInRect(raw.x, raw.y, { x: 255, y: 365, w: 290, h: 52 })) this.startGame();
+          else if (pointInRect(raw.x, raw.y, { x: 255, y: 432, w: 138, h: 36 })) { this.audio.playKeyClick(); this.state = GAME_STATES.INSTRUCTIONS; }
+          else if (pointInRect(raw.x, raw.y, { x: 407, y: 432, w: 138, h: 36 })) { this.audio.toggleMute(); this.audio.playKeyClick(); }
+          return;
+        }
+        if (this.state === GAME_STATES.INSTRUCTIONS) {
+          if (pointInRect(raw.x, raw.y, { x: 200, y: 515, w: 185, h: 40 })) this.startGame();
+          else if (pointInRect(raw.x, raw.y, { x: 415, y: 515, w: 185, h: 40 })) { this.audio.playKeyClick(); this.state = GAME_STATES.TITLE; }
+          return;
+        }
+        if (this.state === GAME_STATES.PAUSED) {
+          if (pointInRect(raw.x, raw.y, { x: 280, y: 270, w: 240, h: 36 })) { this.audio.playKeyClick(); this.state = GAME_STATES.PLAYING; }
+          else if (pointInRect(raw.x, raw.y, { x: 280, y: 318, w: 240, h: 34 })) { this.audio.toggleMute(); this.audio.playKeyClick(); }
+          else if (pointInRect(raw.x, raw.y, { x: 280, y: 364, w: 240, h: 34 })) { this.audio.playKeyClick(); this.state = GAME_STATES.TITLE; }
+          return;
+        }
+        if (this.state === GAME_STATES.GAMEOVER) {
+          if (pointInRect(raw.x, raw.y, { x: 205, y: 495, w: 185, h: 42 })) this.startGame();
+          else if (pointInRect(raw.x, raw.y, { x: 410, y: 495, w: 185, h: 42 })) { this.audio.playKeyClick(); this.state = GAME_STATES.TITLE; }
+          return;
+        }
+        if (this.state !== GAME_STATES.PLAYING) return;
+
+        const pauseBtn = { x: 678, y: 5, w: 54, h: 17 }, muteBtn = { x: 736, y: 5, w: 56, h: 17 };
+        if (pointInRect(raw.x, raw.y, pauseBtn) || pointInRect(disp.x, disp.y, pauseBtn)) { this.audio.playKeyClick(); this.state = GAME_STATES.PAUSED; return; }
+        if (pointInRect(raw.x, raw.y, muteBtn) || pointInRect(disp.x, disp.y, muteBtn)) { this.audio.toggleMute(); this.audio.playKeyClick(); return; }
+
+        const startBtn = { x: 6, y: 566, w: 72, h: 28 };
+        if (pointInRect(raw.x, raw.y, startBtn) || pointInRect(disp.x, disp.y, startBtn)) {
+          this.audio.playKeyClick();
+          this.popups.spawnToast("START MENU", "Shut Down? Nice try. Get back to work!", 3.0, "#000080");
+          return;
+        }
+
+        const modalOutcome = this.popups.handleClick(disp.x, disp.y, raw.x, raw.y);
+        if (modalOutcome) {
+          if (modalOutcome.type === "REGISTER_ATTEMPT") this.audio.playModem();
+          else if (modalOutcome.type === "WRONG_WINDOW_TRAP") {
+            this.audio.playFail(); this.panic = clamp(this.panic + 5, 0, 100); this.itStunTimer = 2.0;
+            this.addFloatingText(disp.x, disp.y, "SCAMMED! +5% PANIC", "#ff33ff");
+          } else if (modalOutcome.type === "MODAL_DISMISSED") {
+            this.audio.playKeyClick();
+            if (modalOutcome.kind === "IT_MANAGER") {
+              this.itStunTimer = 1.6; this.addFloatingText(disp.x, disp.y, "REBOOTING BRAIN...", "#ffff00");
+            }
+          }
+          return;
+        }
+
+        // Check Bonzai Buddy (click the [X] above his head to banish him!)
+        const bonzaiRes = this.bonzai.handleClick(disp.x, disp.y, raw.x, raw.y);
+        if (bonzaiRes) {
+          if (bonzaiRes.type === "DISMISSED") {
+            this.audio.playBonzaiDismiss();
+            this.score += 50;
+            if (this.score > this.highScore) { this.highScore = this.score; this.saveHighScore(this.highScore); }
+            this.addFloatingText(bonzaiRes.x, bonzaiRes.y, "+50 BONZAI GONE!", "#cc88ff");
+          } else if (bonzaiRes.type === "POKED") {
+            this.audio.playBonzaiAppear();
+            this.addFloatingText(bonzaiRes.x, bonzaiRes.y, "CLICK THE [X]!", "#ffff00");
+          }
+          return;
+        }
+
+        if (this.itStunTimer > 0) { this.audio.playErrorBeep(false); return; }
+
+        for (const term of this.terminals) {
+          if (pointInRect(disp.x, disp.y, term.rect)) {
+            if (this.drunk.getEffectiveLevel() > 0.78 && Math.random() < 0.08 && term.state === "FAULT") {
+              this.audio.playFakeClick(); this.addFloatingText(disp.x, disp.y - 10, "*HIC* MISSED KEY!", "#ffcc00"); return;
+            }
+            const res = term.handleClick();
+            if (res.type === "EMPTY_CLICK") this.audio.playKeyClick();
+            else if (res.type === "PARTIAL_REPAIR") { this.audio.playKeyClick(); this.addFloatingText(disp.x, disp.y - 12, "ONE MORE CLICK!", "#ffff00"); }
+            else if (res.type === "FAKE_CLICKED") {
+              this.audio.playFakeClick(); this.score = Math.max(0, this.score - 75);
+              this.panic = clamp(this.panic + 6, 0, 100); this.combo = 0; this.streak = 0;
+              this.addFloatingText(disp.x, disp.y - 12, "-75 FAKE HOAX!", "#ff66ff");
+            } else if (res.type === "REPAIRED") {
+              this.repairs++; this.combo++; this.comboTimer = 3.2; this.streak++;
+              let pts = res.urgent ? 250 : 100;
+              if (res.hadDouble) pts += 75;
+              if (res.hadSecondary) pts += 50;
+              const comboBonus = this.combo > 1 ? Math.min(250, (this.combo - 1) * 35) : 0;
+              const streakBonus = this.streak > 0 && this.streak % 5 === 0 ? 150 : 0;
+              const totalPts = pts + comboBonus + streakBonus;
+              this.score += totalPts;
+              if (this.score > this.highScore) { this.highScore = this.score; this.saveHighScore(this.highScore); }
+              this.panic = clamp(this.panic - (res.urgent ? 3.0 : 1.6), 0, 100);
+              res.urgent ? this.audio.playUrgentRepair() : this.audio.playRepair();
+              let label = `+${totalPts}`;
+              if (this.combo >= 3) label += ` x${this.combo}!`;
+              if (streakBonus > 0) label += " STREAK!";
+              this.addFloatingText(disp.x, disp.y - 12, label, res.urgent ? "#ffff00" : "#33ff66");
+            }
+            return;
+          }
+        }
+      }
+
+      spawnTerminalFault(progress) {
+        const healthy = this.terminals.filter((t) => t.state === "HEALTHY");
+        if (!healthy.length) return;
+        const target = pickRandom(healthy);
+        if (progress > 0.18 && Math.random() < 0.12) {
+          target.assignFault(pickRandom(FAKE_FAULTS), randRange(6.5, 9.0), true);
+          this.audio.playKeyClick(); return;
+        }
+        const urgentChance = 0.15 + progress * 0.25;
+        let pool = FAULT_DEFINITIONS.filter((f) => (Math.random() < urgentChance ? f.urgent : !f.urgent));
+        if (!pool.length) pool = FAULT_DEFINITIONS;
+        if (progress < 0.12) pool = pool.filter((f) => !f.doubleClick);
+        const chosen = pickRandom(pool);
+        const baseDur = chosen.urgent ? randRange(7.5, 10.5) - progress * 2.5 : randRange(10.5, 14.5) - progress * 4.2;
+        const duration = clamp(baseDur, 5.2, 15.0);
+        const secondary = (progress > 0.55 && Math.random() < 0.28) ? pickRandom(FAULT_DEFINITIONS) : null;
+        target.assignFault(chosen, duration, false, secondary);
+        this.audio.playErrorBeep(chosen.urgent);
+      }
+
+      triggerSpecialEvent(progress) {
+        const ev = pickRandom(["BOSS", "MILLENNIUM_BUG", "THUNDERBIRD", "POWER_SURGE", "PRINTER", "WRONG_WINDOW", "IT_MANAGER"]);
+        if (ev === "MILLENNIUM_BUG") {
+          this.audio.playAlarm(); this.screenFlashColor = "#ff0000"; this.screenFlashTimer = 0.35;
+          this.popups.spawnToast("EVENT: MILLENNIUM BUG!", "ALL TERMINALS INFECTED SIMULTANEOUSLY!", 5.0, "#aa0000");
+          this.terminals.forEach((t) => {
+            if (t.state === "HEALTHY") {
+              t.assignFault(pickRandom(FAULT_DEFINITIONS.filter((d) => !d.doubleClick)), clamp(16.5 - progress * 3.0, 12.0, 16.5), false);
+            }
+          });
+        } else if (ev === "THUNDERBIRD") {
+          this.audio.playGlug(); this.drunk.triggerThunderbirdSurge(7.0);
+          this.popups.spawnToast("THE THUNDERBIRD EFFECT", "Whoa! That cheap wine just hit like a freight train!", 4.8, "#660066");
+        } else if (ev === "POWER_SURGE") {
+          this.audio.playModem(); this.screenFlashColor = "#ffffcc"; this.screenFlashTimer = 0.45;
+          this.popups.spawnToast("POWER SURGE!", "National Grid wobbling! Nodes offline briefly!", 4.2, "#aa6600");
+          const shuffled = [...this.terminals].sort(() => Math.random() - 0.5);
+          for (let i = 0; i < 3; i++) shuffled[i].setOffline(randRange(2.4, 3.8));
+        } else if (!this.popups.activeModal) {
+          this.audio.playNag(); this.popups.spawnSpecialDialog(ev);
+        }
+      }
+
+      finishGame(type) {
+        this.endingType = type; this.state = GAME_STATES.GAMEOVER;
+        if (this.score > this.highScore) { this.highScore = this.score; this.saveHighScore(this.highScore); }
+        type === "FAILURE" ? this.audio.playGameOver() : this.audio.playVictory();
+      }
+
+      update(dt) {
+        this.totalTime += dt;
+        if (this.state === GAME_STATES.TITLE) {
+          if (Math.random() < 0.06) this.glitches.push({ y: randRange(0, LOGICAL_H - 12), h: randRange(2, 10), dx: randRange(-14, 14), life: 0.12 });
+          this.glitches = this.glitches.filter((g) => (g.life -= dt) > 0);
+          return;
+        }
+        if (this.state !== GAME_STATES.PLAYING) return;
+
+        this.elapsedReal += dt;
+        const progress = clamp(this.elapsedReal / TOTAL_GAME_REAL_SECONDS, 0, 1);
+        this.fictionalSeconds = START_FICTIONAL_SECONDS + progress * TOTAL_FICTIONAL_SECONDS;
+
+        if (progress >= 1) {
+          this.fictionalSeconds = 24 * 3600;
+          this.finishGame(this.score >= 7500 ? "BONUS" : "SUCCESS");
+          return;
+        }
+
+        this.audio.updateMusic(dt, this.panic, progress);
+        if (this.itStunTimer > 0) this.itStunTimer -= dt;
+        if (this.screenFlashTimer > 0) this.screenFlashTimer -= dt;
+        if (this.comboTimer > 0 && (this.comboTimer -= dt) <= 0) this.combo = 0;
+
+        this.drunk.update(dt, progress, this.totalTime);
+        const worldMouse = this.toWorldCoords(this.mouse.x, this.mouse.y);
+        this.displayCursor = this.drunk.getDisplayCursor(worldMouse.x, worldMouse.y);
+
+        for (const term of this.terminals) {
+          const outcome = term.update(dt);
+          if (outcome && outcome.type === "FAULT_EXPIRED") {
+            this.fails++; this.combo = 0; this.streak = 0;
+            this.score = Math.max(0, this.score - 100);
+            const panicAdd = (outcome.urgent ? 13 : 8) + progress * 4.5;
+            this.panic = clamp(this.panic + panicAdd, 0, 100);
+            this.audio.playFail(); this.screenFlashColor = "#ff0000"; this.screenFlashTimer = 0.18;
+            this.addFloatingText(term.rect.x + term.rect.w / 2, term.rect.y + 40, `+${Math.round(panicAdd)}% PANIC!`, "#ff3333");
+            if (this.panic >= 100) { this.finishGame("FAILURE"); return; }
+          }
+        }
+
+        if ((this.spawnTimer -= dt) <= 0) {
+          const active = this.terminals.filter((t) => t.state === "FAULT").length;
+          if (active < Math.floor(2 + progress * 4.5)) this.spawnTerminalFault(progress);
+          this.spawnTimer = clamp((3.0 - progress * 1.9) * randRange(0.75, 1.25), 0.75, 3.5);
+        }
+
+        if (progress < 0.94) {
+          if ((this.eventCooldown -= dt) <= 0) {
+            this.triggerSpecialEvent(progress);
+            this.eventCooldown = randRange(16, 24) - progress * 4;
+          }
+          if ((this.nagCooldown -= dt) <= 0 && !this.popups.activeModal && this.popups.modalCooldown <= 0) {
+            this.audio.playNag(); this.popups.spawnSharewareNag();
+            this.popups.modalCooldown = 14; this.nagCooldown = randRange(21, 30);
+          }
+        }
+
+        if (this.bonzai.update(dt) === "SPAWNED") {
+          this.audio.playBonzaiAppear();
+        }
+
+        this.popups.update(dt);
+        for (const ft of this.floatingTexts) { ft.y -= 28 * dt; ft.life -= dt; }
+        this.floatingTexts = this.floatingTexts.filter((ft) => ft.life > 0);
+        if (this.panic > 45 && Math.random() < (this.panic - 40) * 0.0025) {
+          this.glitches.push({ y: randRange(0, LOGICAL_H - 10), h: randRange(2, 12), dx: randRange(-18, 18), life: 0.14 });
+        }
+        this.glitches = this.glitches.filter((g) => (g.life -= dt) > 0);
+      }
+
+      loop(now) {
+        const dt = Math.min((now - this.lastTime) / 1000, 0.1);
+        this.lastTime = now;
+        this.update(dt);
+        this.render();
+        requestAnimationFrame((t) => this.loop(t));
+      }
+
+      render() {
+        const bctx = this.bctx;
+        bctx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
+        if (this.state === GAME_STATES.TITLE) this.renderTitle(bctx);
+        else if (this.state === GAME_STATES.INSTRUCTIONS) this.renderInstructions(bctx);
+        else if (this.state === GAME_STATES.PLAYING || this.state === GAME_STATES.PAUSED) {
+          this.renderGameplay(bctx);
+          if (this.state === GAME_STATES.PAUSED) this.renderPauseOverlay(bctx);
+        } else if (this.state === GAME_STATES.GAMEOVER) this.renderGameOver(bctx);
+
+        const ctx = this.ctx;
+        ctx.fillStyle = "#000000"; ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+        if (this.state === GAME_STATES.PLAYING) {
+          ctx.save();
+          ctx.translate(LOGICAL_W / 2 + this.drunk.swimX, LOGICAL_H / 2 + this.drunk.swimY);
+          ctx.rotate(this.drunk.screenTilt);
+          ctx.drawImage(this.bufferCanvas, -LOGICAL_W / 2, -LOGICAL_H / 2);
+          if (this.drunk.doubleVisionAlpha > 0.01) {
+            ctx.globalAlpha = this.drunk.doubleVisionAlpha;
+            ctx.drawImage(this.bufferCanvas, -LOGICAL_W / 2 + this.drunk.doubleVisionDx, -LOGICAL_H / 2 + this.drunk.doubleVisionDy);
+          }
+          ctx.restore();
+          for (const g of this.glitches) ctx.drawImage(this.bufferCanvas, 0, g.y, LOGICAL_W, g.h, g.dx, g.y, LOGICAL_W, g.h);
+          if (this.drunk.blackoutTimer > 0) {
+            ctx.fillStyle = "rgba(0,0,0,0.92)"; ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+            ctx.fillStyle = "#555"; ctx.font = "bold 20px 'Courier New', monospace"; ctx.textAlign = "center";
+            ctx.fillText("*BLINK* ... WHOA ...", LOGICAL_W / 2, LOGICAL_H / 2);
+          }
+        } else {
+          ctx.drawImage(this.bufferCanvas, 0, 0);
+          for (const g of this.glitches) ctx.drawImage(this.bufferCanvas, 0, g.y, LOGICAL_W, g.h, g.dx, g.y, LOGICAL_W, g.h);
+        }
+
+        // CRT scanlines
+        ctx.fillStyle = "rgba(0,0,0,0.16)";
+        for (let y = 0; y < LOGICAL_H; y += 3) ctx.fillRect(0, y, LOGICAL_W, 1);
+
+        // Pixelated mouse cursor
+        if (this.state === GAME_STATES.PLAYING) {
+          if (this.drunk.getEffectiveLevel() > 0.35 && this.drunk.clarityTimer <= 0) UI.drawPixelCursor(ctx, this.mouse.x, this.mouse.y, true);
+          const screenDisp = this.drunk.getDisplayCursor(this.mouse.x, this.mouse.y);
+          UI.drawPixelCursor(ctx, screenDisp.x, screenDisp.y, false);
+        } else UI.drawPixelCursor(ctx, this.mouse.x, this.mouse.y, false);
+      }
+
+      renderTitle(ctx) {
+        const bg = ctx.createLinearGradient(0, 0, 0, LOGICAL_H);
+        bg.addColorStop(0, "#001438"); bg.addColorStop(1, "#004e66");
+        ctx.fillStyle = bg; ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+        ctx.strokeStyle = "rgba(0,255,170,0.10)"; ctx.lineWidth = 1;
+        for (let x = 0; x < LOGICAL_W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, LOGICAL_H); ctx.stroke(); }
+        for (let y = 0; y < LOGICAL_H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(LOGICAL_W, y); ctx.stroke(); }
+
+        const blink = Math.floor(this.totalTime * 3.5) % 2 === 0;
+        ctx.fillStyle = blink ? "#cc0000" : "#550000"; ctx.fillRect(0, 14, LOGICAL_W, 30);
+        ctx.fillStyle = blink ? "#ffff00" : "#ff9999"; ctx.font = "bold 16px 'Courier New', monospace";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("⚠ WARNING: MILLENNIUM BUG DETECTED ⚠", LOGICAL_W / 2, 29);
+
+        UI.drawWindowFrame(ctx, 90, 66, 620, 440, "SETUP.EXE - Y2K PANIC! v1.03 SHAREWARE", "#000080", "#1084d0", true);
+        const jitterX = Math.random() < 0.08 ? randRange(-3, 3) : 0;
+        ctx.font = "bold 64px 'Courier New', monospace";
+        ctx.fillStyle = "#000000"; ctx.fillText("Y2K PANIC!", LOGICAL_W / 2 + 5 + jitterX, 142);
+        ctx.fillStyle = "#ff2222"; ctx.fillText("Y2K PANIC!", LOGICAL_W / 2 + jitterX, 137);
+        ctx.strokeStyle = "#ffff00"; ctx.lineWidth = 2; ctx.strokeText("Y2K PANIC!", LOGICAL_W / 2 + jitterX, 137);
+
+        ctx.fillStyle = "#000080"; ctx.font = "bold 16px 'Courier New', monospace";
+        ctx.fillText("THE MILLENNIUM IS COMING!", LOGICAL_W / 2, 192);
+        ctx.fillText("YOU'RE THE ONLY ONE WHO CAN SAVE US!", LOGICAL_W / 2, 214);
+        ctx.fillStyle = "#880044"; ctx.font = "italic bold 16px 'Courier New', monospace";
+        ctx.fillText("Unfortunately, you're completely hammered.", LOGICAL_W / 2, 242);
+
+        UI.drawBevelBox(ctx, 140, 265, 520, 34, "#000000", true);
+        ctx.fillStyle = "#00ff44"; ctx.font = "bold 14px 'Courier New', monospace";
+        ctx.fillText("\"The world's ending. You're pissed. Good luck.\"", LOGICAL_W / 2, 282);
+
+        UI.drawBevelBox(ctx, 255, 312, 290, 38, "#dfdfdf", true);
+        ctx.fillStyle = "#000000"; ctx.font = "bold 14px 'Courier New', monospace";
+        ctx.fillText(`HIGH SCORE: ${String(this.highScore).padStart(6, "0")}`, LOGICAL_W / 2, 331);
+
+        UI.drawButton(ctx, { x: 255, y: 365, w: 290, h: 52 }, ">> START GAME <<", { bg: "#00aa00", fg: "#ffffff", font: "bold 20px 'Courier New', monospace" });
+        UI.drawButton(ctx, { x: 255, y: 432, w: 138, h: 36 }, "INSTRUCTIONS", { font: "bold 13px 'Courier New', monospace" });
+        UI.drawButton(ctx, { x: 407, y: 432, w: 138, h: 36 }, this.audio.muted ? "SOUND: OFF" : "SOUND: ON", { font: "bold 13px 'Courier New', monospace" });
+
+        ctx.fillStyle = "#000000"; ctx.font = "bold 11px 'Courier New', monospace";
+        ctx.fillText("PC FORMAT COVERDISC EDITION (DEC 1999) - PLEASE REGISTER FOR £9.99", LOGICAL_W / 2, 490);
+        ctx.fillStyle = "#ffffaa"; ctx.font = "11px 'Courier New', monospace";
+        ctx.fillText("Y2K PANIC! v1.03 SHAREWARE  |  PRESS [ENTER] OR CLICK START GAME", LOGICAL_W / 2, 550);
+      }
+
+      renderInstructions(ctx) {
+        ctx.fillStyle = "#008080"; ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+        UI.drawWindowFrame(ctx, 50, 30, 700, 540, "README.TXT - NOTEPAD (HOW TO SAVE THE WORLD)", "#000080", "#1084d0", false);
+        UI.drawBevelBox(ctx, 64, 62, 672, 438, "#ffffff", true);
+        const lines = [
+          "IT IS 23:45 ON 31 DECEMBER 1999.",
+          "YOU HAVE HAD SEVERAL BOTTLES OF BARGAIN BOOZE THUNDERBIRD WINE.", "",
+          "OBJECTIVE:",
+          " - Keep all 9 critical terminals alive until 00:00:00 (Midnight).",
+          " - Click malfunctioning terminals BEFORE their countdown hits zero.",
+          " - If Global Panic hits 100%, civilisation collapses!", "",
+          "FAULT TYPES:",
+          " - NORMAL ERRORS (Red/Blue): 1 click to repair (+100 pts).",
+          " - URGENT ERRORS (Flashing Red, e.g. NUCLEAR/Y2K): Short timer! (+250 pts).",
+          " - 2x REBOOT ERRORS: Require TWO clicks to fix!",
+          " - FAKE HOAX ALERTS (Purple): DO NOT CLICK! Wait for them to expire.", "",
+          "THE THUNDERBIRD EFFECT:",
+          " - As the wine kicks in, your cursor will wobble & the room will tilt.",
+          " - Watch for occasional 'LUCID MOMENTS' of steady aim.", "",
+          "ANNOYANCES:",
+          " - Dismiss Boss calls, Printer fires, Scam popups & Shareware Nags.",
+          " - Banish wandering BONZAI BUDDY by clicking the [X] above his head!", "",
+          "CONTROLS: MOUSE to Click  |  [P] or [ESC] Pause  |  [M] Mute Audio"
+        ];
+        ctx.textAlign = "left"; ctx.textBaseline = "top";
+        lines.forEach((ln, idx) => {
+          const isHdr = /^(OBJECTIVE|FAULT|THE THUNDERBIRD|ANNOYANCES|CONTROLS)/.test(ln);
+          ctx.font = isHdr ? "bold 12px 'Courier New', monospace" : "12px 'Courier New', monospace";
+          ctx.fillStyle = isHdr ? "#000080" : "#111111";
+          ctx.fillText(ln, 80, 74 + idx * 18);
+        });
+        UI.drawButton(ctx, { x: 200, y: 515, w: 185, h: 40 }, "START GAME", { bg: "#00aa00", fg: "#ffffff", font: "bold 16px 'Courier New', monospace" });
+        UI.drawButton(ctx, { x: 415, y: 515, w: 185, h: 40 }, "BACK TO TITLE", { font: "bold 14px 'Courier New', monospace" });
+      }
+
+      renderGameplay(ctx) {
+        let deskColor = "#006666";
+        if (this.panic > 70 && Math.floor(this.totalTime * 10) % 4 === 0) deskColor = "#330022";
+        else if (this.panic > 45) deskColor = "#004c5c";
+        ctx.fillStyle = deskColor; ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+        const barGrad = ctx.createLinearGradient(0, 0, LOGICAL_W, 0);
+        barGrad.addColorStop(0, "#000080"); barGrad.addColorStop(1, "#1084d0");
+        ctx.fillStyle = barGrad; ctx.fillRect(0, 0, LOGICAL_W, 26);
+        ctx.fillStyle = "#ffffff"; ctx.font = "bold 13px 'Courier New', monospace";
+        ctx.textAlign = "left"; ctx.textBaseline = "middle";
+        ctx.fillText("Y2K PANIC! - Millennium Crisis Manager [UNREGISTERED SHAREWARE]", 10, 13);
+
+        UI.drawButton(ctx, { x: 678, y: 5, w: 54, h: 17 }, "PAUSE", { font: "bold 10px 'Courier New', monospace" });
+        UI.drawButton(ctx, { x: 736, y: 5, w: 56, h: 17 }, this.audio.muted ? "UNMUTE" : "MUTE", { font: "bold 10px 'Courier New', monospace" });
+
+        UI.drawBevelBox(ctx, 8, 30, LOGICAL_W - 16, 58, "#c0c0c0", false);
+
+        // Digital Clock
+        UI.drawBevelBox(ctx, 16, 36, 152, 46, "#081808", true);
+        ctx.fillStyle = "#88ff88"; ctx.font = "bold 9px 'Courier New', monospace"; ctx.textAlign = "center";
+        ctx.fillText("31 DEC 1999 (GMT)", 92, 45);
+        ctx.fillStyle = this.fictionalSeconds > 23 * 3600 + 58 * 60 ? "#ff3333" : "#00ff44";
+        ctx.font = "bold 24px 'Courier New', monospace";
+        ctx.fillText(formatClock(this.fictionalSeconds), 92, 66);
+
+        // Global Panic Meter
+        UI.drawBevelBox(ctx, 176, 36, 210, 46, "#dfdfdf", true);
+        ctx.fillStyle = "#000000"; ctx.font = "bold 11px 'Courier New', monospace"; ctx.textAlign = "left";
+        ctx.fillText(`GLOBAL PANIC: ${Math.round(this.panic)}%`, 184, 47);
+        ctx.fillStyle = "#222222"; ctx.fillRect(184, 57, 194, 18);
+        ctx.fillStyle = this.panic < 40 ? "#22cc44" : (this.panic < 75 ? "#ffcc00" : "#ff2222");
+        ctx.fillRect(186, 59, Math.floor(190 * (this.panic / 100)), 14);
+        ctx.fillStyle = "#222222";
+        for (let sx = 204; sx < 374; sx += 19) ctx.fillRect(sx, 59, 2, 14);
+
+        // Score / Stats
+        UI.drawBevelBox(ctx, 394, 36, 224, 46, "#dfdfdf", true);
+        ctx.fillStyle = "#000080"; ctx.font = "bold 13px 'Courier New', monospace"; ctx.textAlign = "left";
+        ctx.fillText(`SCORE: ${String(this.score).padStart(6, "0")}`, 402, 48);
+        ctx.fillStyle = "#222222"; ctx.font = "bold 10px 'Courier New', monospace";
+        ctx.fillText(`HI:${this.highScore}  FIX:${this.repairs}  FAIL:${this.fails}`, 402, 67);
+        if (this.combo >= 2) {
+          ctx.fillStyle = "#cc0000"; ctx.font = "bold 11px 'Courier New', monospace"; ctx.textAlign = "right";
+          ctx.fillText(`COMBO x${this.combo}!`, 610, 48);
+        }
+
+        // Drunkenness Meter
+        const effDrunk = Math.round(this.drunk.getEffectiveLevel() * 100);
+        UI.drawBevelBox(ctx, 626, 36, 158, 46, this.drunk.clarityTimer > 0 ? "#ccffcc" : "#dfdfdf", true);
+        ctx.fillStyle = "#000000"; ctx.font = "bold 10px 'Courier New', monospace"; ctx.textAlign = "left";
+        ctx.fillText(`DRUNKENNESS: ${effDrunk}%`, 634, 47);
+        ctx.fillStyle = this.drunk.clarityTimer > 0 ? "#007700" : "#880044"; ctx.font = "bold 11px 'Courier New', monospace";
+        ctx.fillText(this.drunk.getStatusLabel(), 634, 67);
+
+        for (const term of this.terminals) term.draw(ctx, this.totalTime, this.panic, this.drunk.getEffectiveLevel());
+        this.renderSidebar(ctx);
+
+        // Bonzai Buddy walks across the terminals/desktop!
+        this.bonzai.draw(ctx, this.totalTime);
+
+        for (const ft of this.floatingTexts) {
+          ctx.save(); ctx.globalAlpha = clamp(ft.life, 0, 1);
+          ctx.font = "bold 14px 'Courier New', monospace"; ctx.textAlign = "center";
+          ctx.fillStyle = "#000000"; ctx.fillText(ft.text, ft.x + 1, ft.y + 1);
+          ctx.fillStyle = ft.color; ctx.fillText(ft.text, ft.x, ft.y);
+          ctx.restore();
+        }
+
+        // Bottom Win98 Taskbar
+        UI.drawBevelBox(ctx, 0, 560, LOGICAL_W, 40, "#c0c0c0", false);
+        UI.drawButton(ctx, { x: 6, y: 566, w: 72, h: 28 }, "Start", { font: "bold 13px 'Courier New', monospace" });
+        UI.drawBevelBox(ctx, 86, 566, 616, 28, "#dfdfdf", true);
+        const footers = [
+          "PLEASE REGISTER. SUPPORT INDEPENDENT SOFTWARE DEVELOPERS.",
+          "Y2K PANIC! v1.03 SHAREWARE - UNREGISTERED EVALUATION COPY",
+          "TIP: IGNORE PURPLE HOAX ERRORS! CLICK THE [X] ABOVE BONZAI BUDDY!"
+        ];
+        ctx.fillStyle = "#000080"; ctx.font = "bold 11px 'Courier New', monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(footers[this.popups.footerIndex], 394, 580);
+        UI.drawBevelBox(ctx, 708, 566, 86, 28, "#dfdfdf", true);
+        ctx.fillStyle = "#000000"; ctx.font = "bold 12px 'Courier New', monospace";
+        ctx.fillText(formatClock(this.fictionalSeconds).slice(0, 5), 751, 580);
+
+        // Blocking modals & shareware nags draw on top
+        this.popups.draw(ctx);
+
+        if (this.itStunTimer > 0) {
+          ctx.fillStyle = "rgba(0,0,128,0.72)"; ctx.fillRect(190, 270, 420, 48);
+          ctx.strokeStyle = "#ffffff"; ctx.strokeRect(190, 270, 420, 48);
+          ctx.fillStyle = "#ffff00"; ctx.font = "bold 15px 'Courier New', monospace"; ctx.textAlign = "center";
+          ctx.fillText("CHECKING PLUGS... PLEASE WAIT...", LOGICAL_W / 2, 294);
+        }
+        if (this.screenFlashTimer > 0) {
+          ctx.fillStyle = this.screenFlashColor;
+          ctx.globalAlpha = clamp(this.screenFlashTimer * 0.65, 0, 0.35);
+          ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H); ctx.globalAlpha = 1;
+        }
+      }
+
+      renderSidebar(ctx) {
+        const sx = 602, sw = 190;
+        UI.drawWindowFrame(ctx, sx, 96, sw, 224, "THUNDERBIRD™", "#5c0044", "#990066", false);
+        UI.drawBevelBox(ctx, sx + 8, 124, sw - 16, 186, "#140814", true);
+
+        const bx = sx + 74, by = 136;
+        ctx.fillStyle = "#ccaa33"; ctx.fillRect(bx + 15, by, 14, 10);
+        ctx.fillStyle = "#224422"; ctx.fillRect(bx + 14, by + 10, 16, 30);
+        ctx.fillStyle = "#2a552a"; ctx.fillRect(bx + 6, by + 40, 32, 12); ctx.fillRect(bx + 2, by + 52, 40, 96);
+
+        const ix = bx + 6, iy = by + 54, iw = 32, ih = 90;
+        ctx.fillStyle = "#0d1a0d"; ctx.fillRect(ix, iy, iw, ih);
+        const lH = Math.floor(ih * this.drunk.bottleFill), lTop = iy + (ih - lH);
+        ctx.fillStyle = "#aa1144"; ctx.fillRect(ix, lTop, iw, lH);
+        ctx.fillStyle = "#ee3377"; ctx.fillRect(ix, lTop + Math.sin(this.totalTime * 4) * 2, iw, 3);
+
+        ctx.fillStyle = "#f4e8c1"; ctx.fillRect(bx + 5, by + 84, 34, 36);
+        ctx.fillStyle = "#880000"; ctx.font = "bold 7px 'Courier New', monospace"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+        ctx.fillText("THUNDER", bx + 22, by + 88); ctx.fillText("BIRD", bx + 22, by + 97);
+        ctx.fillStyle = "#000000"; ctx.fillText("17.5%!", bx + 22, by + 108);
+
+        ctx.fillStyle = this.drunk.clarityTimer > 0 ? "#44ff66" : "#ff88cc";
+        ctx.font = "bold 11px 'Courier New', monospace";
+        ctx.fillText(this.drunk.clarityTimer > 0 ? `CLARITY: ${this.drunk.clarityTimer.toFixed(1)}s` : `BOTTLE: ${Math.round(this.drunk.bottleFill * 100)}% LEFT`, sx + sw / 2, 292);
+
+        UI.drawWindowFrame(ctx, sx, 328, sw, 204, "SYSTEM STATUS", "#000080", "#1084d0", false);
+        UI.drawBevelBox(ctx, sx + 8, 356, sw - 16, 168, "#dfdfdf", true);
+        ctx.fillStyle = "#000080"; ctx.font = "bold 11px 'Courier New', monospace"; ctx.textAlign = "center";
+        ctx.fillText("Y2K PANIC!", sx + sw / 2, 366);
+        ctx.fillStyle = "#aa0000"; ctx.font = "bold 10px 'Courier New', monospace";
+        ctx.fillText("v1.03 SHAREWARE", sx + sw / 2, 381);
+
+        ctx.fillStyle = "#111111"; ctx.font = "10px 'Courier New', monospace"; ctx.textAlign = "left";
+        const active = this.terminals.filter((t) => t.state === "FAULT").length;
+        ctx.fillText(`ACTIVE FAULTS: ${active}/9`, sx + 16, 405);
+        ctx.fillText("MODEM: 56K DIAL-UP", sx + 16, 421);
+        ctx.fillText("CPU: PENTIUM II 350", sx + 16, 437);
+        ctx.fillText(`NAGS SHOWN: ${this.popups.nagCount}`, sx + 16, 453);
+
+        ctx.fillStyle = "#660000"; ctx.font = "bold 9px 'Courier New', monospace"; ctx.textAlign = "center";
+        ctx.fillText("UNREGISTERED COPY", sx + sw / 2, 482);
+        ctx.fillText("PLEASE REGISTER (£9.99)", sx + sw / 2, 496);
+      }
+
+      renderPauseOverlay(ctx) {
+        ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+        UI.drawWindowFrame(ctx, 230, 175, 340, 245, "SYSTEM PAUSED", "#000080", "#1084d0", false);
+        ctx.fillStyle = "#000000"; ctx.font = "bold 18px 'Courier New', monospace"; ctx.textAlign = "center";
+        ctx.fillText("TIME FROZEN", LOGICAL_W / 2, 224);
+        ctx.font = "12px 'Courier New', monospace";
+        ctx.fillText("Take a sip of water. You need it.", LOGICAL_W / 2, 246);
+        UI.drawButton(ctx, { x: 280, y: 270, w: 240, h: 36 }, "RESUME GAME", { bg: "#00aa00", fg: "#ffffff", font: "bold 14px 'Courier New', monospace" });
+        UI.drawButton(ctx, { x: 280, y: 318, w: 240, h: 34 }, this.audio.muted ? "SOUND: MUTED" : "SOUND: ON", { font: "bold 13px 'Courier New', monospace" });
+        UI.drawButton(ctx, { x: 280, y: 364, w: 240, h: 34 }, "QUIT TO TITLE", { font: "bold 13px 'Courier New', monospace" });
+      }
+
+      renderGameOver(ctx) {
+        if (this.endingType === "FAILURE") {
+          ctx.fillStyle = "#000000"; ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+          ctx.fillStyle = "#cc0000"; ctx.fillRect(80, 62, 640, 44);
+          ctx.fillStyle = "#ffffff"; ctx.font = "bold 28px 'Courier New', monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillText("FATAL ERROR", LOGICAL_W / 2, 84);
+          ctx.fillStyle = "#ff4444"; ctx.font = "bold 20px 'Courier New', monospace";
+          ctx.fillText("GLOBAL CIVILISATION HAS STOPPED RESPONDING", LOGICAL_W / 2, 148);
+          ctx.fillStyle = "#cccccc"; ctx.font = "bold 18px 'Courier New', monospace";
+          ctx.fillText("PLEASE RESTART THE PLANET", LOGICAL_W / 2, 188);
+          ctx.fillStyle = "#888888"; ctx.font = "13px 'Courier New', monospace";
+          ctx.fillText(`Time reached: ${formatClock(this.fictionalSeconds)}  |  Panic hit 100%`, LOGICAL_W / 2, 226);
+        } else {
+          const grad = ctx.createLinearGradient(0, 0, 0, LOGICAL_H);
+          grad.addColorStop(0, "#000833"); grad.addColorStop(1, "#003344");
+          ctx.fillStyle = grad; ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+          for (let i = 0; i < 24; i++) {
+            const fx = (Math.sin(i * 77 + this.totalTime * 1.5) * 0.5 + 0.5) * LOGICAL_W;
+            const fy = (Math.cos(i * 43 + this.totalTime * 1.2) * 0.4 + 0.3) * 320;
+            ctx.fillStyle = ["#ffff00", "#00ff44", "#ff44aa", "#44ffff"][i % 4];
+            ctx.fillRect(fx, fy, 4, 4);
+          }
+          ctx.fillStyle = "#00ff44"; ctx.font = "bold 46px 'Courier New', monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillText("00:00:00", LOGICAL_W / 2, 68);
+          ctx.fillStyle = "#ffff00"; ctx.font = "bold 28px 'Courier New', monospace";
+          ctx.fillText("HAPPY NEW YEAR 2000!", LOGICAL_W / 2, 114);
+
+          if (this.endingType === "BONUS") {
+            ctx.fillStyle = "#00ffff"; ctx.font = "bold 22px 'Courier New', monospace";
+            ctx.fillText("★ IT HERO OF THE MILLENNIUM ★", LOGICAL_W / 2, 158);
+            ctx.fillStyle = "#ffffff"; ctx.font = "bold 15px 'Courier New', monospace";
+            ctx.fillText("You've been promoted.", LOGICAL_W / 2, 192);
+            ctx.fillText("Your new salary is £12,500 per year.", LOGICAL_W / 2, 214);
+            ctx.fillStyle = "#ffaa44"; ctx.fillText("You still have to work New Year's Day.", LOGICAL_W / 2, 238);
+          } else {
+            ctx.fillStyle = "#ffffff"; ctx.font = "bold 24px 'Courier New', monospace";
+            ctx.fillText("YOU SAVED CIVILISATION!", LOGICAL_W / 2, 166);
+            ctx.fillStyle = "#ffbbdd"; ctx.font = "italic bold 15px 'Courier New', monospace";
+            ctx.fillText("Unfortunately, you have no recollection of how you got home.", LOGICAL_W / 2, 206);
+            ctx.fillStyle = "#aaaaaa"; ctx.font = "12px 'Courier New', monospace";
+            ctx.fillText("(Score 7,500+ to earn the Millennium Promotion ending!)", LOGICAL_W / 2, 236);
+          }
+        }
+
+        UI.drawWindowFrame(ctx, 185, 270, 430, 198, "SHIFT REPORT - 31 DEC 1999", "#000080", "#1084d0", false);
+        UI.drawBevelBox(ctx, 200, 302, 400, 152, "#ffffff", true);
+        ctx.fillStyle = "#000000"; ctx.font = "bold 15px 'Courier New', monospace"; ctx.textAlign = "left";
+        ctx.fillText(`FINAL SCORE:       ${this.score}`, 222, 326);
+        ctx.fillText(`HIGH SCORE:        ${this.highScore}`, 222, 352);
+        ctx.fillText(`SYSTEMS REPAIRED:  ${this.repairs}`, 222, 378);
+        ctx.fillText(`SYSTEMS CRASHED:   ${this.fails}`, 222, 404);
+        ctx.fillText(`SHAREWARE NAGS:    ${this.popups.nagCount} IGNORED`, 222, 430);
+
+        UI.drawButton(ctx, { x: 205, y: 495, w: 185, h: 42 }, "PLAY AGAIN", { bg: "#00aa00", fg: "#ffffff", font: "bold 16px 'Courier New', monospace" });
+        UI.drawButton(ctx, { x: 410, y: 495, w: 185, h: 42 }, "TITLE SCREEN", { font: "bold 14px 'Courier New', monospace" });
+      }
+    }
+
+    window.addEventListener("DOMContentLoaded", () => { new Game(); });
+  </script>
+</body>
+</html>

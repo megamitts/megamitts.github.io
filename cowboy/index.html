@@ -298,7 +298,9 @@ function makeHousing() {
 
 // Three continuous plates, each three picture tubes wide. Heights are fractions
 // of one picture, so the same ground function can be used for the footfalls.
-const suns = [[1.545,.238,.085],[-.49,.31,0],[2.55,.381,.070]];
+// Centre, height and disk radius. A zero radius omits the sun on that row;
+// the final monitor keeps the same directional light but no visible disk.
+const suns = [[1.545,.238,.085],[-.49,.31,0],[2.55,.381,0]];
 const ranges = [
   [[.04,.118,.28],[.68,.079,.19],[1.03,.056,.22],[1.9,.052,.23],[2.34,.118,.255],[2.95,.15,.22]],
   [[.03,.072,.26],[.61,.135,.285],[1.27,.074,.24],[1.87,.08,.25],[2.36,.044,.15],[2.96,.09,.21]],
@@ -361,9 +363,9 @@ function desertSky(x,y,row) {
   let color=mix(row===1?.282:.226,.787,Math.pow(clamp(y/.49),.872));
   const mist=(.237*smooth(.462,.76,clouds)+.084*smooth(.53,.785,wisps)-.025)*(1-smooth(.327,.49,y));
   color+=mist*mix(.32,1,smooth(.10,.36,dist))+.048*warp;
-  color+=.078*Math.exp(-dist*2.2);
   if(sun[2]) {
     let edge=dist-sun[2];
+    color+=.078*Math.exp(-dist*2.2);
     color+=.086*Math.exp(-Math.abs(edge)*19.3);
     color=mix(color,1-.016*wisps,1-smooth(-.0017,.0015,edge));
   }

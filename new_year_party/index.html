@@ -1,0 +1,2753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Midnight Jamboree — 1930</title>
+
+<style>
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: #090909;
+    color: #eee;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: Georgia, serif;
+    overflow: hidden;
+  }
+
+  #stage {
+    width: min(100vw, 154vh);
+    aspect-ratio: 16/9;
+    position: relative;
+    overflow: hidden;
+    background: black;
+    box-shadow: 0 0 80px #000;
+  }
+
+  canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  #controls {
+    display: flex;
+    gap: 10px;
+    margin-top: 15px;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  button {
+    background: #131313;
+    color: #ddd;
+    border: 1px solid #666;
+    padding: 10px 17px;
+    font: bold 11px Georgia, serif;
+    letter-spacing: 2px;
+    cursor: pointer;
+    transition: .2s;
+  }
+
+  button:hover {
+    background: #eee;
+    color: black;
+  }
+
+  .title {
+    color: #999;
+    letter-spacing: 5px;
+    font-size: 11px;
+    margin: 0 0 12px;
+    text-transform: uppercase;
+  }
+</style>
+</head>
+
+<body>
+
+<div class="title">A Midnight Jamboree · A Rubberhose Picture</div>
+
+<div id="stage"></div>
+
+<div id="controls">
+  <button id="sound">♫ SOUND OFF</button>
+  <button id="restart">↻ REPLAY</button>
+  <button id="midnight">10 SECOND COUNTDOWN</button>
+  <button id="fullscreen">FULLSCREEN</button>
+</div>
+
+<script type="module">
+
+import * as THREE from
+  "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
+
+// --------------------------------------------------
+// THREE.JS STAGE
+// --------------------------------------------------
+
+const W = 1280;
+const H = 720;
+const PI = Math.PI;
+const TAU = PI * 2;
+
+const BLACK = "#111111";
+const WHITE = "#eeeeee";
+const GRAY = "#999999";
+
+const stage = document.getElementById("stage");
+
+const renderer = new THREE.WebGLRenderer({
+  antialias: true,
+  powerPreference: "high-performance"
+});
+
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(W, H, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setClearColor(0x090909);
+
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+
+const camera = new THREE.OrthographicCamera(
+  -W/2, W/2, H/2, -H/2, 0.1, 1000
+);
+
+camera.position.z = 500;
+
+// Separate illustrated planes create a layered
+// theatrical cartoon stage.
+
+function makeLayer(z) {
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+
+  const ctx = canvas.getContext("2d");
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+
+  const material = new THREE.MeshBasicMaterial({
+    map: texture,
+    transparent: true,
+    depthWrite: false
+  });
+
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(W, H),
+    material
+  );
+
+  mesh.position.z = z;
+  mesh.renderOrder = z;
+  scene.add(mesh);
+
+  return { canvas, ctx, texture, mesh };
+}
+
+const scenery = makeLayer(0);
+const fireworksLayer = makeLayer(1);
+const actors = makeLayer(2);
+const foreground = makeLayer(5);
+
+let c = scenery.ctx;
+
+// --------------------------------------------------
+// INK AND PAINT HELPERS
+// --------------------------------------------------
+
+function save() { c.save(); }
+function restore() { c.restore(); }
+
+function move(x,y) { c.translate(x,y); }
+
+function clamp(x,a,b) {
+  return Math.max(a, Math.min(b,x));
+}
+
+function mix(a,b,t) {
+  return a+(b-a)*t;
+}
+
+function rand(a,b) {
+  return a+Math.random()*(b-a);
+}
+
+function pathStart() {
+  c.beginPath();
+  c.lineCap = "round";
+  c.lineJoin = "round";
+}
+
+function finish(fill, stroke=BLACK, width=4) {
+  if (fill) {
+    c.fillStyle = fill;
+    c.fill();
+  }
+
+  if (stroke && width > 0) {
+    c.strokeStyle = stroke;
+    c.lineWidth = width;
+    c.stroke();
+  }
+}
+
+function ellipse(x,y,rx,ry,fill=WHITE,stroke=BLACK,w=4) {
+  pathStart();
+  c.ellipse(x,y,rx,ry,0,0,TAU);
+  finish(fill,stroke,w);
+}
+
+function circle(x,y,r,fill=WHITE,stroke=BLACK,w=4) {
+  ellipse(x,y,r,r,fill,stroke,w);
+}
+
+function rect(x,y,w,h,fill,stroke=null,lw=3) {
+  if(fill) {
+    c.fillStyle=fill;
+    c.fillRect(x,y,w,h);
+  }
+
+  if(stroke) {
+    c.strokeStyle=stroke;
+    c.lineWidth=lw;
+    c.strokeRect(x,y,w,h);
+  }
+}
+
+function rounded(x,y,w,h,r,fill=WHITE,stroke=BLACK,lw=4) {
+  pathStart();
+  c.roundRect(x,y,w,h,r);
+  finish(fill,stroke,lw);
+}
+
+function line(x1,y1,x2,y2,color=BLACK,width=4) {
+  pathStart();
+  c.moveTo(x1,y1);
+  c.lineTo(x2,y2);
+  finish(null,color,width);
+}
+
+function curve(x1,y1,cx,cy,x2,y2,color=BLACK,width=4) {
+  pathStart();
+  c.moveTo(x1,y1);
+  c.quadraticCurveTo(cx,cy,x2,y2);
+  finish(null,color,width);
+}
+
+function bezier(x1,y1,a,b,d,e,x2,y2,color=BLACK,width=4) {
+  pathStart();
+  c.moveTo(x1,y1);
+  c.bezierCurveTo(a,b,d,e,x2,y2);
+  finish(null,color,width);
+}
+
+function polygon(points,fill,stroke=BLACK,width=4) {
+  pathStart();
+  c.moveTo(points[0][0],points[0][1]);
+
+  for(let i=1;i<points.length;i++) {
+    c.lineTo(points[i][0],points[i][1]);
+  }
+
+  c.closePath();
+  finish(fill,stroke,width);
+}
+
+function text(str,x,y,size,color=BLACK,font="Georgia",weight=900) {
+  c.fillStyle=color;
+  c.font=`${weight} ${size}px ${font}`;
+  c.textAlign="center";
+  c.textBaseline="middle";
+  c.fillText(str,x,y);
+}
+
+function outlinedText(str,x,y,size,fill=WHITE,stroke=BLACK,width=8) {
+  c.font=`900 ${size}px Georgia`;
+  c.textAlign="center";
+  c.textBaseline="middle";
+  c.lineJoin="round";
+  c.strokeStyle=stroke;
+  c.lineWidth=width;
+  c.strokeText(str,x,y);
+  c.fillStyle=fill;
+  c.fillText(str,x,y);
+}
+
+function star(x,y,r,fill=WHITE) {
+  save();
+  move(x,y);
+
+  pathStart();
+
+  for(let i=0;i<8;i++) {
+    let angle=i*PI/4;
+    let radius=i%2 ? r*.25 : r;
+
+    let px=Math.cos(angle)*radius;
+    let py=Math.sin(angle)*radius;
+
+    if(i===0) c.moveTo(px,py);
+    else c.lineTo(px,py);
+  }
+
+  c.closePath();
+  finish(fill,null);
+  restore();
+}
+
+// --------------------------------------------------
+// VINTAGE BAR SET
+// --------------------------------------------------
+
+function bottle(x,y,s=1,shade="#444444") {
+  save();
+  move(x,y);
+  c.scale(s,s);
+
+  rounded(-5,-48,10,19,2,shade,BLACK,2);
+
+  pathStart();
+  c.moveTo(-5,-35);
+  c.bezierCurveTo(-6,-27,-13,-27,-13,-20);
+  c.lineTo(-13,0);
+  c.lineTo(13,0);
+  c.lineTo(13,-20);
+  c.bezierCurveTo(13,-27,6,-27,5,-35);
+  c.closePath();
+  finish(shade,BLACK,2.5);
+
+  rect(-11,-20,22,13,"#dddddd",BLACK,1);
+  ellipse(0,-13,4,4,BLACK,null);
+  line(-7,-25,-7,-22,WHITE,2);
+
+  rect(-6,-49,12,5,"#aaaaaa",BLACK,1.5);
+
+  restore();
+}
+
+function windowFrame(x,y,w,h) {
+  rounded(x-8,y-8,w+16,h+16,12,"#777777",BLACK,6);
+  rect(x,y,w,h,"#101010",WHITE,3);
+
+  save();
+
+  c.beginPath();
+  c.rect(x,y,w,h);
+  c.clip();
+
+  for(let i=0;i<55;i++) {
+    circle(
+      rand(x,x+w),
+      rand(y,y+h),
+      rand(.5,1.5),
+      "#bbbbbb",
+      null
+    );
+  }
+
+  for(let i=0;i<9;i++) {
+    let bw=w/8;
+    let bh=rand(18,65);
+
+    rect(
+      x+i*bw,
+      y+h-bh,
+      bw+2,
+      bh,
+      "#303030"
+    );
+
+    for(let j=0;j<3;j++) {
+      rect(
+        x+i*bw+5,
+        y+h-bh+6+j*12,
+        4,5,
+        "#bcbcbc"
+      );
+    }
+  }
+
+  restore();
+
+  line(x+w/2,y,x+w/2,y+h,"#777777",7);
+  line(x,y+h*.6,x+w,y+h*.6,"#777777",7);
+
+  line(x-5,y+h+6,x+w+5,y+h+6,BLACK,12);
+  line(x-3,y+h+3,x+w+3,y+h+3,WHITE,2);
+}
+
+function shelf(x,y,w) {
+  rect(x,y,w,265,"#252525",BLACK,5);
+
+  for(let side=0;side<2;side++) {
+    line(x+side*w,y,x+side*w,y+265,"#888888",7);
+  }
+
+  for(let row=0;row<3;row++) {
+    let base=y+79+row*82;
+
+    for(let i=0;i<6;i++) {
+      let bx=x+18+i*(w-30)/5;
+
+      bottle(
+        bx,
+        base,
+        rand(.85,1.3),
+        ["#555555","#888888","#353535","#bcbcbc"][Math.floor(rand(0,4))]
+      );
+    }
+
+    rect(x-5,base,w+10,10,"#999999",BLACK,3);
+    line(x,base+2,x+w,base+2,WHITE,2);
+  }
+}
+
+function drawScenery() {
+  c=scenery.ctx;
+
+  rect(0,0,W,H,"#818181");
+
+  // Striped Art Deco wallpaper.
+  for(let x=0;x<W;x+=24) {
+    rect(x,0,7,440,"#727272");
+
+    for(let y=20;y<400;y+=55) {
+      polygon([
+        [x+3,y-10],
+        [x+9,y],
+        [x+3,y+10],
+        [x-3,y]
+      ],"#959595",null);
+    }
+  }
+
+  // Ceiling cornices.
+  rect(0,0,W,27,"#222222");
+  rect(0,27,W,5,WHITE);
+  rect(0,32,W,9,"#333333");
+
+  windowFrame(27,75,195,249);
+  windowFrame(1058,75,195,249);
+
+  shelf(246,69,223);
+  shelf(811,69,223);
+
+  // Art deco clock surround.
+  rounded(487,49,306,296,35,"#363636",BLACK,9);
+  rounded(496,58,288,278,30,null,"#bcbcbc",3);
+
+  // Bar.
+  rect(0,339,W,161,"#333333",BLACK,6);
+
+  for(let x=0;x<W;x+=135) {
+    rounded(x+8,365,119,110,8,"#535353",BLACK,5);
+    rounded(x+17,375,101,90,4,null,"#858585",2);
+
+    polygon([
+      [x+67,383],
+      [x+100,420],
+      [x+67,457],
+      [x+34,420]
+    ],"#444444","#999999",2);
+  }
+
+  rect(0,330,W,25,"#222222",BLACK,5);
+  rect(0,330,W,6,"#cccccc");
+  rect(0,355,W,6,"#888888");
+
+  line(0,481,W,481,"#bcbcbc",7);
+  line(0,490,W,490,BLACK,8);
+
+  // Perspective checkerboard dance floor.
+  const rows=[493,512,540,582,641,720];
+
+  for(let j=0;j<rows.length-1;j++) {
+    let y1=rows[j];
+    let y2=rows[j+1];
+
+    let a=(y1-420)/300;
+    let b=(y2-420)/300;
+
+    for(let i=-18;i<18;i++) {
+      polygon([
+        [640+i*140*a,y1],
+        [640+(i+1)*140*a,y1],
+        [640+(i+1)*140*b,y2],
+        [640+i*140*b,y2]
+      ],(i+j)%2===0?"#b5b5b5":"#454545","#222222",1.4);
+    }
+  }
+
+  // Hanging garlands.
+  for(let side=0;side<2;side++) {
+    let start=side===0?0:790;
+    let end=side===0?490:1280;
+    let mid=(start+end)/2;
+
+    curve(start,8,mid,105,end,8,BLACK,5);
+
+    for(let i=0;i<15;i++) {
+      let u=(i+.5)/15;
+      let x=mix(start,end,u);
+      let y=8+194*u*(1-u);
+
+      save();
+      move(x,y);
+      c.rotate((.5-u)*.7);
+
+      polygon([
+        [-13,0],
+        [13,0],
+        [0,25]
+      ],i%2?WHITE:BLACK,BLACK,2);
+
+      restore();
+    }
+  }
+
+  // Decorative wall plaques.
+  for(let side=0;side<2;side++) {
+    let x=side===0?355:925;
+
+    rounded(x-91,45,182,36,14,BLACK,WHITE,2);
+
+    text(
+      side===0?"THE MOON":"& THE MUG",
+      x,64,19,WHITE
+    );
+  }
+
+  scenery.texture.needsUpdate=true;
+}
+
+drawScenery();
+
+// --------------------------------------------------
+// CARTOON FEATURES
+// --------------------------------------------------
+
+function pieEye(x,y,rx,ry,look=0,blink=0) {
+  save();
+  move(x,y);
+
+  if(blink>.85) {
+    curve(-rx,0,0,5,rx,0,BLACK,3.5);
+    restore();
+    return;
+  }
+
+  c.scale(1,Math.max(.08,1-blink));
+
+  ellipse(0,0,rx,ry,WHITE,BLACK,2.5);
+  ellipse(look,3,rx*.57,ry*.74,BLACK,null);
+
+  polygon([
+    [look,3],
+    [look+rx*.8,-ry*.38],
+    [look+rx*.8,ry*.1]
+  ],WHITE,null);
+
+  ellipse(
+    look-rx*.2,
+    -ry*.27,
+    rx*.15,
+    ry*.15,
+    WHITE,null
+  );
+
+  restore();
+}
+
+function smilingMouth(x,y,w,open=1) {
+  save();
+  move(x,y);
+
+  if(open<.22) {
+    curve(-w,0,0,15,w,0,BLACK,3.5);
+    restore();
+    return;
+  }
+
+  let depth=8+open*23;
+
+  pathStart();
+  c.moveTo(-w,0);
+  c.quadraticCurveTo(0,7,w,0);
+  c.bezierCurveTo(
+    w*.7,depth,
+    -w*.65,depth,
+    -w,0
+  );
+  c.closePath();
+  finish(BLACK,BLACK,2.5);
+
+  pathStart();
+  c.moveTo(-w*.76,2);
+  c.quadraticCurveTo(0,7,w*.76,2);
+  c.quadraticCurveTo(0,15,-w*.76,2);
+  finish(WHITE,null);
+
+  ellipse(0,depth*.59,w*.4,depth*.12,"#999999",null);
+
+  restore();
+}
+
+function glove(x,y,angle=0,s=1,point=false) {
+  save();
+  move(x,y);
+  c.rotate(angle);
+  c.scale(s,s);
+
+  rounded(-12,9,24,12,5,WHITE,BLACK,3);
+
+  pathStart();
+
+  c.moveTo(-10,11);
+  c.bezierCurveTo(-20,8,-25,-5,-20,-9);
+  c.bezierCurveTo(-16,-13,-11,-8,-10,-5);
+
+  if(point) {
+    c.bezierCurveTo(-13,-18,-13,-39,-6,-39);
+    c.bezierCurveTo(1,-39,0,-19,1,-13);
+  } else {
+    c.bezierCurveTo(-15,-24,-5,-31,0,-16);
+  }
+
+  c.bezierCurveTo(1,-29,11,-25,10,-12);
+  c.bezierCurveTo(19,-24,24,-12,19,-3);
+  c.bezierCurveTo(27,-8,27,5,15,12);
+  c.quadraticCurveTo(1,20,-10,11);
+
+  c.closePath();
+  finish(WHITE,BLACK,3.5);
+
+  curve(-6,-7,-3,-2,-4,4,BLACK,1.8);
+  curve(1,-8,5,-2,3,5,BLACK,1.8);
+  curve(8,-7,12,-1,10,4,BLACK,1.8);
+
+  restore();
+}
+
+function shoe(x,y,side=1,angle=0,s=1) {
+  save();
+  move(x,y);
+  c.rotate(angle);
+  c.scale(side*s,s);
+
+  pathStart();
+  c.moveTo(-14,-9);
+  c.bezierCurveTo(-16,-21,3,-22,9,-12);
+  c.bezierCurveTo(18,-18,39,-16,42,-1);
+  c.bezierCurveTo(45,15,8,16,-11,11);
+  c.quadraticCurveTo(-20,7,-14,-9);
+  c.closePath();
+  finish(WHITE,BLACK,4);
+
+  curve(-14,6,17,13,40,3,BLACK,3);
+  curve(12,-11,18,-8,17,-2,BLACK,2);
+  curve(18,-12,24,-8,23,-4,BLACK,2);
+
+  restore();
+}
+
+function bowTie(x,y,s=1) {
+  save();
+
+  move(x,y);
+  c.scale(s,s);
+
+  // Left butterfly wing.
+  pathStart();
+  c.moveTo(-3,-3);
+  c.bezierCurveTo(-12,-9,-25,-17,-29,-12);
+  c.bezierCurveTo(-33,-5,-33,7,-28,13);
+  c.bezierCurveTo(-23,17,-10,8,-3,4);
+  c.closePath();
+  finish(BLACK,WHITE,2.8);
+
+  // Right butterfly wing.
+  pathStart();
+  c.moveTo(3,-3);
+  c.bezierCurveTo(12,-9,25,-17,29,-12);
+  c.bezierCurveTo(33,-5,33,7,28,13);
+  c.bezierCurveTo(23,17,10,8,3,4);
+  c.closePath();
+  finish(BLACK,WHITE,2.8);
+
+  // Little fabric creases.
+  curve(-6,-2,-15,-6,-21,-5,"#aaaaaa",1.8);
+  curve(-6,2,-15,6,-21,5,"#aaaaaa",1.8);
+
+  curve(6,-2,15,-6,21,-5,"#aaaaaa",1.8);
+  curve(6,2,15,6,21,5,"#aaaaaa",1.8);
+
+  // Central knot.
+  rounded(-7,-8,14,16,5,BLACK,WHITE,2.5);
+
+  // Satin highlight.
+  ellipse(-2,-3,2.5,1.5,WHITE,null);
+
+  restore();
+}
+
+function topHat(x,y,angle=0,s=1) {
+  save();
+  move(x,y);
+  c.rotate(angle);
+  c.scale(s,s);
+
+  ellipse(0,0,41,9,BLACK,WHITE,2.5);
+
+  polygon([
+    [-25,0],
+    [-31,-47],
+    [29,-47],
+    [24,0]
+  ],BLACK,WHITE,2.5);
+
+  ellipse(-1,-47,30,7,BLACK,WHITE,2.5);
+  rect(-25,-15,49,10,WHITE);
+  line(-18,-39,-15,-22,"#777777",3);
+
+  restore();
+}
+
+function partyHat(x,y,t,s=1) {
+  save();
+  move(x,y);
+  c.rotate(Math.sin(t)*.1);
+  c.scale(s,s);
+
+  polygon([
+    [-23,0],[0,-60],[25,0]
+  ],WHITE,BLACK,4);
+
+  polygon([
+    [-16,-17],[15,-26],[20,-14],[-20,-5]
+  ],BLACK,null);
+
+  line(-8,-39,8,-45,BLACK,5);
+  circle(0,-62,8,WHITE,BLACK,3);
+
+  restore();
+}
+
+function beer(x,y,rotation=0,s=1) {
+  save();
+  move(x,y);
+  c.rotate(rotation);
+  c.scale(s,s);
+
+  rounded(9,-21,19,24,7,null,BLACK,6);
+  rounded(9,-21,19,24,7,null,WHITE,2);
+
+  rounded(-15,-31,30,40,4,WHITE,BLACK,3.5);
+  rect(-11,-23,22,26,"#656565");
+
+  for(let i=0;i<3;i++) {
+    line(-7+i*7,-19,-7+i*7,-1,"#cccccc",1.5);
+  }
+
+  for(let i=0;i<5;i++) {
+    circle(-12+i*6,-31-(i%2)*3,6,WHITE,BLACK,1.5);
+  }
+
+  rect(-13,-31,26,6,WHITE);
+
+  restore();
+}
+
+function champagne(x,y,a=0,s=1) {
+  save();
+  move(x,y);
+  c.rotate(a);
+  c.scale(s,s);
+
+  bottle(0,0,1.35,"#292929");
+  rect(-7,-58,14,18,WHITE,BLACK,2);
+  line(-7,-52,7,-52,BLACK,2);
+  line(-7,-47,7,-47,BLACK,2);
+
+  restore();
+}
+
+// --------------------------------------------------
+// THE LIVING CLOCK
+// --------------------------------------------------
+
+function drawClock(t,phase,count,f) {
+  const clockTime = t*2;
+  const counting = phase==="count";
+  const celebrating = phase==="midnight";
+
+  let pulse=counting
+    ? Math.pow(1-f,3)
+    : 0;
+
+  let bounce=celebrating
+    ? Math.abs(Math.sin(t*5))*11
+    : Math.sin(t*3.2)*3;
+
+  save();
+
+  move(
+    640+Math.sin(t*2)*3,
+    190-bounce-pulse*6
+  );
+
+  // Winding key.
+  save();
+  move(0,-139);
+  c.rotate(Math.sin(t*4)*.15);
+
+  rounded(-8,-19,16,28,4,"#777777",BLACK,4);
+  ellipse(-12,-23,14,9,null,BLACK,6);
+  ellipse(12,-23,14,9,null,BLACK,6);
+
+  restore();
+
+  // Rubberhose legs.
+  for(let side of [-1,1]) {
+    let kick=Math.sin(t*5+side)*(
+      celebrating?19:5
+    );
+
+    bezier(
+      side*43,102,
+      side*65,132,
+      side*26,137,
+      side*(48+kick),158,
+      BLACK,15
+    );
+
+    shoe(
+      side*(48+kick),159,
+      side,
+      side*Math.sin(t*6)*.11,
+      .85
+    );
+  }
+
+  // Waving arms.
+  for(let side of [-1,1]) {
+    let wave=Math.sin(t*5+side);
+
+    let hx=side*(175+wave*10);
+    let hy=counting
+      ? -45-20*pulse
+      : celebrating
+      ? -85+wave*25
+      : 18+wave*35;
+
+    bezier(
+      side*112,5,
+      side*165,52,
+      side*194,10,
+      hx,hy,
+      BLACK,15
+    );
+
+    glove(
+      hx,hy,
+      side*.35+wave*.25,
+      1.05,
+      counting
+    );
+  }
+
+  save();
+
+  // Squash and stretch on the beat.
+  c.scale(
+    1+Math.sin(clockTime)*.017+pulse*.052,
+    1-Math.sin(clockTime)*.02-pulse*.06
+  );
+
+  ellipse(0,6,143,141,BLACK,BLACK,7);
+  ellipse(0,0,142,139,"#aaaaaa",BLACK,7);
+  ellipse(0,0,134,131,BLACK,WHITE,3);
+  ellipse(0,0,124,121,WHITE,BLACK,4);
+
+  // Minute marks.
+  for(let i=0;i<60;i++) {
+    const a=i*TAU/60-PI/2;
+    const r=i%5===0?109:113;
+
+    line(
+      Math.cos(a)*r,
+      Math.sin(a)*r,
+      Math.cos(a)*118,
+      Math.sin(a)*118,
+      BLACK,
+      i%5===0?3:1.4
+    );
+  }
+
+  for(let i=1;i<=12;i++) {
+    const a=i*TAU/12-PI/2;
+    const r=97;
+
+    save();
+
+    move(
+      Math.cos(a)*r,
+      Math.sin(a)*r
+    );
+
+    c.rotate(Math.sin(t*3+i)*.035);
+
+    text(String(i),0,1,21,BLACK);
+    restore();
+  }
+
+  // Eyes, eyebrows and pie-cut pupils.
+  const blink=Math.pow(
+    Math.max(0,Math.cos(t*2.1)),
+    80
+  );
+
+  const look=counting
+    ? 0
+    : Math.sin(t*1.7)*3;
+
+  pieEye(-29,-28,17,26,look,blink);
+  pieEye(29,-28,17,26,look,blink);
+
+  curve(-50,-59,-33,-73,-14,-61,BLACK,5);
+  curve(14,-61,33,-73,50,-59,BLACK,5);
+
+  // Cheeks.
+  ellipse(-58,17,13,8,"#cccccc",null);
+  ellipse(58,17,13,8,"#cccccc",null);
+
+  curve(-72,13,-65,4,-55,7,BLACK,2.5);
+  curve(55,7,65,4,72,13,BLACK,2.5);
+
+  // The hands approach midnight.
+  let remaining=Math.max(0,19-t);
+
+  let minuteAngle=
+    -PI/2-remaining*TAU/3600;
+
+  let hourAngle=
+    -PI/2-remaining*TAU/43200;
+
+  let secondAngle=
+    -PI/2-remaining*TAU/60;
+
+  function clockHand(angle,length,width) {
+    const x=Math.cos(angle)*length;
+    const y=Math.sin(angle)*length;
+
+    line(0,0,x,y,WHITE,width+3);
+    line(0,0,x,y,BLACK,width);
+
+    save();
+    move(x,y);
+    c.rotate(angle);
+
+    polygon([
+      [9,0],[-5,-5],[-5,5]
+    ],BLACK,null);
+
+    restore();
+  }
+
+  clockHand(hourAngle,53,7);
+  clockHand(minuteAngle,77,4);
+
+  if(!celebrating) {
+    line(
+      0,0,
+      Math.cos(secondAngle)*87,
+      Math.sin(secondAngle)*87,
+      BLACK,2.3
+    );
+
+    circle(
+      Math.cos(secondAngle)*87,
+      Math.sin(secondAngle)*87,
+      3,BLACK,null
+    );
+  }
+
+  // Button nose.
+  ellipse(0,2,11,8,BLACK,WHITE,2);
+  ellipse(-3,-1,3,2,WHITE,null);
+
+  if(counting) {
+    // The clock shouts each number.
+    ellipse(
+      0,49,
+      39+pulse*5,
+      27+pulse*6,
+      BLACK,BLACK,3
+    );
+
+    text(String(count),0,50,38+pulse*12,WHITE);
+  } else {
+    smilingMouth(
+      0,28,41,
+      celebrating
+        ? 1.5+Math.sin(t*10)*.25
+        : .85+Math.sin(t*5)*.25
+    );
+  }
+
+  restore();
+
+  bowTie(0,131,1.25);
+
+  if(celebrating) {
+    for(let i=0;i<8;i++) {
+      const a=i*TAU/8+t*.4;
+
+      star(
+        Math.cos(a)*152,
+        Math.sin(a)*150,
+        5+Math.sin(t*8+i)*3,
+        WHITE
+      );
+    }
+  }
+
+  restore();
+}
+
+// --------------------------------------------------
+// PARTY GUESTS
+// --------------------------------------------------
+
+const guests=[
+  {
+    type:"ghost",x:88,y:493,
+    scale:.72,p:1.2,hat:"party",drink:true
+  },
+  {
+    type:"dog",x:275,y:489,
+    scale:.77,p:2.3,hat:"top",drink:true
+  },
+  {
+    type:"skull",x:448,y:490,
+    scale:.72,p:4.2,hat:"party",drink:false
+  },
+  {
+    type:"cat",x:827,y:493,
+    scale:.74,p:3.7,hat:"top",drink:true
+  },
+  {
+    type:"ghost",x:1004,y:484,
+    scale:.74,p:5.8,hat:"party",drink:false
+  },
+  {
+    type:"rabbit",x:1175,y:489,
+    scale:.7,p:1.8,hat:null,drink:true
+  },
+
+  {
+    type:"cat",x:143,y:653,
+    scale:1.08,p:0,hat:"top",drink:true
+  },
+  {
+    type:"skull",x:380,y:664,
+    scale:1.12,p:1.7,hat:"top",drink:true
+  },
+  {
+    type:"ghost",x:623,y:654,
+    scale:1.14,p:3.4,hat:"party",drink:true
+  },
+  {
+    type:"rabbit",x:868,y:661,
+    scale:1.05,p:4.4,hat:null,drink:true
+  },
+  {
+    type:"dog",x:1111,y:658,
+    scale:1.1,p:5.7,hat:"party",drink:true
+  }
+];
+
+function guestHead(type,t,g,phase,f) {
+  const counting=phase==="count";
+  const cheering=phase==="midnight";
+
+  const blink=Math.pow(
+    Math.max(0,Math.cos(t*2.2+g.p*3)),
+    65
+  );
+
+  let look=counting
+    ? (640-g.x)*.009
+    : Math.sin(t*1.5+g.p)*3;
+
+  const mouth=counting
+    ? .5+Math.pow(1-f,2)*1.2
+    : cheering
+    ? 1.1+.28*Math.sin(t*9+g.p)
+    : .4+.48*Math.abs(Math.sin(t*3+g.p));
+
+  // Cat.
+  if(type==="cat") {
+    polygon([
+      [-48,-18],[-51,-68],[-16,-44]
+    ],BLACK,BLACK,4);
+
+    polygon([
+      [48,-18],[51,-68],[16,-44]
+    ],BLACK,BLACK,4);
+
+    polygon([
+      [-43,-38],[-46,-58],[-29,-43]
+    ],WHITE,null);
+
+    polygon([
+      [43,-38],[46,-58],[29,-43]
+    ],WHITE,null);
+
+    ellipse(0,-5,55,49,BLACK,BLACK,4);
+
+    ellipse(-18,2,27,35,WHITE,null);
+    ellipse(18,2,27,35,WHITE,null);
+    ellipse(0,18,40,25,WHITE,BLACK,2.5);
+
+    pieEye(-15,-14,13,21,look,blink);
+    pieEye(15,-14,13,21,look,blink);
+
+    ellipse(0,3,9,6,BLACK,null);
+
+    for(let side of [-1,1]) {
+      for(let i=0;i<3;i++) {
+        line(
+          side*24,10+i*7,
+          side*65,4+i*11,
+          BLACK,2.5
+        );
+      }
+    }
+
+    smilingMouth(0,13,19,mouth);
+  }
+
+  // Skeleton.
+  if(type==="skull") {
+    pathStart();
+    c.moveTo(-30,26);
+
+    c.bezierCurveTo(
+      -66,10,-57,-55,0,-56
+    );
+
+    c.bezierCurveTo(
+      57,-55,66,10,30,26
+    );
+
+    c.lineTo(25,40);
+    c.quadraticCurveTo(0,49,-25,40);
+    c.closePath();
+
+    finish(WHITE,BLACK,5);
+
+    ellipse(-20,-10,17,22,BLACK,null);
+    ellipse(20,-10,17,22,BLACK,null);
+
+    ellipse(-20+look,-10,6,10,WHITE,null);
+    ellipse(20+look,-10,6,10,WHITE,null);
+
+    circle(-19+look,-9,3,BLACK,null);
+    circle(21+look,-9,3,BLACK,null);
+
+    polygon([
+      [0,1],[-6,12],[6,12]
+    ],BLACK,null);
+
+    rounded(-25,20,50,18+mouth*8,8,WHITE,BLACK,3.5);
+
+    for(let i=-2;i<=2;i++) {
+      line(i*8,22,i*8,36+mouth*7,BLACK,2);
+    }
+
+    line(-23,29,23,29,BLACK,2.5);
+
+    curve(-39,-38,-19,-46,-8,-36,BLACK,3);
+    curve(8,-36,19,-46,39,-38,BLACK,3);
+  }
+
+  // Ghost.
+  if(type==="ghost") {
+    pathStart();
+    c.moveTo(-53,20);
+
+    c.bezierCurveTo(
+      -65,-45,-26,-62,0,-59
+    );
+
+    c.bezierCurveTo(
+      45,-58,65,-3,48,41
+    );
+
+    c.quadraticCurveTo(15,62,-20,45);
+    c.quadraticCurveTo(-41,35,-53,20);
+    c.closePath();
+
+    finish(WHITE,BLACK,4.5);
+
+    pieEye(-17,-16,13,22,look,blink);
+    pieEye(17,-16,13,22,look,blink);
+
+    curve(-33,-40,-21,-49,-9,-40,BLACK,3);
+    curve(9,-40,21,-49,33,-40,BLACK,3);
+
+    ellipse(0,3,7,5,BLACK,null);
+    smilingMouth(0,12,24,mouth);
+  }
+
+  // Rabbit.
+  if(type==="rabbit") {
+    for(let side of [-1,1]) {
+      save();
+
+      move(side*19,-31);
+      c.rotate(
+        side*(.23+Math.sin(t*4+g.p)*.12)
+      );
+
+      ellipse(0,-44,16,55,WHITE,BLACK,4.5);
+      ellipse(0,-45,8,40,"#777777",null);
+
+      restore();
+    }
+
+    ellipse(0,-1,50,49,WHITE,BLACK,5);
+
+    ellipse(-24,14,23,21,WHITE,BLACK,3);
+    ellipse(24,14,23,21,WHITE,BLACK,3);
+
+    pieEye(-15,-18,13,22,look,blink);
+    pieEye(15,-18,13,22,look,blink);
+
+    ellipse(0,1,9,6,BLACK,null);
+    smilingMouth(0,12,20,mouth);
+
+    rounded(-9,15,9,11,2,WHITE,BLACK,1.5);
+    rounded(0,15,9,11,2,WHITE,BLACK,1.5);
+
+    for(let side of [-1,1]) {
+      line(side*30,9,side*59,4,BLACK,2);
+      line(side*30,16,side*62,19,BLACK,2);
+    }
+  }
+
+  // Dog.
+  if(type==="dog") {
+    for(let side of [-1,1]) {
+      save();
+
+      move(side*41,-27);
+      c.rotate(
+        side*(.22+Math.sin(t*5+g.p)*.15)
+      );
+
+      ellipse(0,25,20,47,BLACK,BLACK,4);
+      ellipse(-4,20,5,24,"#555555",null);
+
+      restore();
+    }
+
+    ellipse(0,-3,48,49,WHITE,BLACK,5);
+    ellipse(-20,-16,23,30,"#888888",null);
+
+    pieEye(-15,-16,12,21,look,blink);
+    pieEye(15,-16,12,21,look,blink);
+
+    ellipse(0,16,39,27,WHITE,BLACK,3);
+    ellipse(0,3,15,10,BLACK,null);
+    ellipse(-5,0,5,3,WHITE,null);
+
+    smilingMouth(0,14,22,mouth);
+  }
+
+  if(g.hat==="top") {
+    topHat(
+      8,
+      type==="cat"?-48:-50,
+      .14+Math.sin(t*3+g.p)*.08,
+      .8
+    );
+  }
+
+  if(g.hat==="party") {
+    partyHat(5,-48,t+g.p,.88);
+  }
+}
+
+function drawGuest(g,t,phase,f) {
+  const counting=phase==="count";
+  const cheering=phase==="midnight";
+
+  const speed=cheering?6.1:4.5;
+  const beat=t*speed+g.p;
+
+  let dance=counting?0:1;
+  let wave=Math.sin(beat);
+  let step=Math.cos(beat);
+
+  let shout=counting
+    ? Math.pow(1-f,3)
+    : 0;
+
+  let bounce=counting
+    ? shout*9
+    : Math.abs(wave)*(cheering?25:13);
+
+  if(g.type==="ghost") {
+    bounce+=Math.sin(t*3+g.p)*6+12;
+  }
+
+  let sway=counting
+    ? (640-g.x)*.009
+    : wave*16;
+
+  save();
+
+  move(g.x,g.y);
+  c.scale(g.scale,g.scale);
+
+  ellipse(0,3,70,12,"rgba(0,0,0,.4)",null);
+
+  // Legs.
+  if(g.type!=="ghost") {
+    for(let side of [-1,1]) {
+      let footX=side*32+step*18*dance;
+      let footY=-7-Math.max(
+        0,side*wave
+      )*(cheering?34:20)*dance;
+
+      bezier(
+        side*20+sway,-95-bounce,
+        side*51+wave*12,-68-bounce,
+        side*10+wave*9,-38,
+        footX,footY-8,
+        BLACK,14
+      );
+
+      if(g.type==="skull") {
+        bezier(
+          side*20+sway,-95-bounce,
+          side*51+wave*12,-68-bounce,
+          side*10+wave*9,-38,
+          footX,footY-8,
+          WHITE,6
+        );
+
+        circle(side*27,-51,5,WHITE,BLACK,2);
+      }
+
+      shoe(
+        footX,footY,
+        side,
+        dance*wave*.16,
+        .9
+      );
+    }
+  }
+
+  move(sway,-bounce);
+
+  // Tail.
+  if(g.type==="cat") {
+    bezier(
+      -26,-93,
+      -103,-61,
+      -101,-157+wave*22,
+      -78,-140+wave*17,
+      BLACK,12
+    );
+  }
+
+  if(g.type==="dog") {
+    curve(
+      -28,-93,-79,-88,
+      -76,-120+wave*18,
+      BLACK,13
+    );
+  }
+
+  // Body.
+  if(g.type==="ghost") {
+    pathStart();
+
+    c.moveTo(-50,-173);
+
+    c.bezierCurveTo(
+      -60,-137,
+      -65,-79,
+      -86,-43
+    );
+
+    for(let i=0;i<5;i++) {
+      const x=-86+i*33;
+      const y=-43+Math.sin(t*5+i)*6;
+
+      c.quadraticCurveTo(
+        x+17,y+25,
+        x+33,-43+Math.sin(t*5+i+1)*6
+      );
+    }
+
+    c.bezierCurveTo(
+      52,-85,
+      66,-151,
+      47,-175
+    );
+
+    c.closePath();
+    finish(WHITE,BLACK,5);
+
+    curve(-40,-128,-55,-90,-53,-67,"#999999",3);
+    curve(33,-126,49,-99,44,-76,"#999999",3);
+
+  } else if(g.type==="skull") {
+    ellipse(0,-125,39,50,BLACK,BLACK,5);
+
+    line(0,-165,0,-88,WHITE,7);
+
+    for(let i=0;i<5;i++) {
+      let y=-158+i*13;
+      let width=32-i*2;
+
+      for(let side of [-1,1]) {
+        curve(
+          0,y,
+          side*width,y-6,
+          side*width,y+7,
+          WHITE,5
+        );
+
+        curve(
+          side*width,y+7,
+          side*width*.6,y+14,
+          side*5,y+9,
+          WHITE,4
+        );
+      }
+    }
+
+    ellipse(0,-86,29,15,WHITE,BLACK,4);
+    ellipse(-11,-86,7,6,BLACK,null);
+    ellipse(11,-86,7,6,BLACK,null);
+
+} else {
+    // ---------------------------------------
+    // 1930s tailored dinner jacket
+    // ---------------------------------------
+
+    const coatSwing = counting
+      ? 0
+      : Math.sin(beat + .45) * 5;
+
+    // Solid, continuous black dinner coat.
+    // Rounded shoulders, fitted waist
+    // and a slightly flared hem.
+    pathStart();
+
+    c.moveTo(-15,-170);
+
+    // Left shoulder.
+    c.bezierCurveTo(
+      -34,-170,
+      -46,-156,
+      -45,-139
+    );
+
+    // Left waist.
+    c.bezierCurveTo(
+      -44,-123,
+      -36,-112,
+      -39,-98
+    );
+
+    // Left coat edge.
+    c.quadraticCurveTo(
+      -42+coatSwing,-88,
+      -45+coatSwing,-78
+    );
+
+    // Single continuous coat hem.
+    c.quadraticCurveTo(
+      0+coatSwing,-71,
+      45+coatSwing,-78
+    );
+
+    // Right coat edge.
+    c.quadraticCurveTo(
+      42+coatSwing,-88,
+      39,-98
+    );
+
+    // Right waist.
+    c.bezierCurveTo(
+      36,-112,
+      44,-123,
+      45,-139
+    );
+
+    // Right shoulder.
+    c.bezierCurveTo(
+      46,-156,
+      34,-170,
+      15,-170
+    );
+
+    c.closePath();
+    finish("#171717",BLACK,5);
+
+    // White formal dress shirt.
+    polygon([
+      [-22,-166],
+      [22,-166],
+      [0,-112]
+    ],WHITE,BLACK,2.5);
+
+    // Left shirt collar.
+    polygon([
+      [-22,-166],
+      [-3,-157],
+      [-12,-144],
+      [-27,-158]
+    ],WHITE,BLACK,2);
+
+    // Right shirt collar.
+    polygon([
+      [22,-166],
+      [3,-157],
+      [12,-144],
+      [27,-158]
+    ],WHITE,BLACK,2);
+
+    // Left satin tuxedo lapel.
+    polygon([
+      [-20,-165],
+      [-38,-151],
+      [-23,-143],
+      [-32,-138],
+      [0,-106],
+      [-11,-144]
+    ],"#494949",BLACK,2.5);
+
+    // Right satin tuxedo lapel.
+    polygon([
+      [20,-165],
+      [38,-151],
+      [23,-143],
+      [32,-138],
+      [0,-106],
+      [11,-144]
+    ],"#494949",BLACK,2.5);
+
+    // Fine satin highlights.
+    line(-33,-151,-20,-144,"#aaaaaa",1.5);
+    line(33,-151,20,-144,"#aaaaaa",1.5);
+
+    // Shirt studs.
+    for(let i=0;i<3;i++) {
+      circle(
+        0,
+        -143+i*9,
+        2.1,
+        BLACK,
+        null
+      );
+    }
+
+    // Jacket fastening.
+    line(
+      0,-108,
+      coatSwing*.6,-79,
+      "#555555",1.8
+    );
+
+    // Small pearl jacket buttons.
+    circle(0,-103,3.2,WHITE,BLACK,1.5);
+    circle(coatSwing*.25,-90,3.2,WHITE,BLACK,1.5);
+
+    // Folded white pocket square.
+    polygon([
+      [19,-128],
+      [22,-137],
+      [26,-132],
+      [31,-139],
+      [34,-128]
+    ],WHITE,BLACK,1.5);
+
+    // Breast pocket opening.
+    line(17,-127,35,-129,"#999999",3);
+
+    // Subtle stitched bottom edge.
+    curve(
+      -40+coatSwing,-82,
+      coatSwing,-76,
+      40+coatSwing,-82,
+      "#555555",1.5
+    );
+}
+  // Rubberhose arms.
+  const arms=[];
+
+  for(let side of [-1,1]) {
+    const drinkHand=side===1 && g.drink;
+
+    let hx,hy;
+
+    if(counting) {
+      hx=side*(76+shout*9);
+      hy=drinkHand
+        ? -148-shout*8
+        : -206-shout*24;
+
+    } else if(cheering) {
+      hx=side*(74+wave*13);
+      hy=-225+Math.sin(beat+side)*25;
+
+    } else {
+      hx=side*(76+Math.sin(beat+side)*12);
+      hy=-133+Math.cos(beat+side)*32;
+
+      // Periodic sips from the mug.
+      if(drinkHand) {
+        let sip=Math.pow(
+          Math.max(0,Math.sin(t*1.2+g.p)),
+          6
+        );
+
+        hx=mix(hx,43,sip);
+        hy=mix(hy,-188,sip);
+      }
+    }
+
+    let elbow=-98+Math.sin(beat)*12*dance;
+
+    if(counting||cheering) {
+      elbow=-153;
+    }
+
+    bezier(
+      side*32,-148,
+      side*72,-103,
+      side*105,elbow,
+      hx,hy,
+      BLACK,14
+    );
+
+    if(g.type==="skull") {
+      bezier(
+        side*32,-148,
+        side*72,-103,
+        side*105,elbow,
+        hx,hy,
+        WHITE,6
+      );
+    }
+
+    arms.push({hx,hy,side,drinkHand});
+  }
+
+  // Head.
+  save();
+
+  move(0,-198);
+
+  c.rotate(
+    counting
+      ? clamp((640-g.x)*.00035,-.18,.18)
+      : wave*.13
+  );
+
+  c.scale(
+    1+shout*.06,
+    1-shout*.055
+  );
+
+  guestHead(g.type,t,g,phase,f);
+
+  restore();
+
+  bowTie(0,-146,.85);
+
+  // Gloves and drinks in front.
+  for(let arm of arms) {
+    const {hx,hy,side,drinkHand}=arm;
+
+    if(drinkHand) {
+      if(cheering && (
+        g.type==="skull" ||
+        g.type==="dog"
+      )) {
+        champagne(hx,hy,-.28+.15*wave,.8);
+      } else {
+        beer(
+          hx+side*5,
+          hy-4,
+          side*.14+wave*.18,
+          .94
+        );
+      }
+    }
+
+    glove(
+      hx-side*7,
+      hy+11,
+      side*.35+wave*.13,
+      .77,
+      counting&&!drinkHand
+    );
+  }
+
+  restore();
+}
+
+// --------------------------------------------------
+// SPEECH BALLOONS
+// --------------------------------------------------
+
+function speechBubble(x,y,label,scale=1,side=1) {
+  save();
+
+  move(x,y);
+  c.scale(scale,scale);
+
+  polygon([
+    [-10,22],
+    [side*24,49],
+    [17,19]
+  ],WHITE,BLACK,3.5);
+
+  ellipse(0,0,49,33,WHITE,BLACK,4);
+
+  polygon([
+    [-8,20],[side*18,40],[10,20]
+  ],WHITE,null);
+
+  text(label,0,1,34,BLACK);
+
+  restore();
+}
+
+// --------------------------------------------------
+// FIREWORKS
+// --------------------------------------------------
+
+const bursts=[];
+
+function launchFirework(x,y,size) {
+  let particles=[];
+
+  for(let i=0;i<44;i++) {
+    let angle=i*TAU/44;
+    let speed=rand(size*.45,size);
+
+    particles.push({
+      vx:Math.cos(angle)*speed,
+      vy:Math.sin(angle)*speed,
+      bright:Math.random()>.3,
+      thickness:rand(1,2.8)
+    });
+  }
+
+  bursts.push({
+    x,y,age:0,
+    life:rand(.75,1.45),
+    particles
+  });
+}
+
+function drawFireworks(dt) {
+  c=fireworksLayer.ctx;
+  c.clearRect(0,0,W,H);
+
+  for(let i=bursts.length-1;i>=0;i--) {
+    let b=bursts[i];
+    b.age+=dt;
+
+    if(b.age>b.life) {
+      bursts.splice(i,1);
+      continue;
+    }
+
+    let u=b.age/b.life;
+
+    save();
+
+    c.globalAlpha=1-u;
+
+    for(let p of b.particles) {
+      let k=1-Math.pow(1-u,2.2);
+      let old=Math.max(0,u-.08);
+      let k0=1-Math.pow(1-old,2.2);
+
+      let x=b.x+p.vx*k;
+      let y=b.y+p.vy*k+u*u*42;
+
+      line(
+        b.x+p.vx*k0,
+        b.y+p.vy*k0+old*old*42,
+        x,y,
+        p.bright?WHITE:"#aaaaaa",
+        p.thickness
+      );
+
+      if(Math.random()>.7) {
+        star(x,y,rand(2,5),WHITE);
+      }
+    }
+
+    if(u<.22) {
+      star(b.x,b.y,29*(1-u/.22),WHITE);
+    }
+
+    restore();
+  }
+
+  fireworksLayer.texture.needsUpdate=true;
+}
+
+// --------------------------------------------------
+// THREE.JS PHYSICAL CONFETTI
+// --------------------------------------------------
+
+const MAX_CONFETTI=650;
+
+const confettiGeometry=new THREE.PlaneGeometry(1,1);
+
+const confettiMaterial=new THREE.MeshBasicMaterial({
+  color:0xffffff,
+  side:THREE.DoubleSide,
+  transparent:true,
+  depthWrite:false
+});
+
+const confettiMesh=new THREE.InstancedMesh(
+  confettiGeometry,
+  confettiMaterial,
+  MAX_CONFETTI
+);
+
+confettiMesh.frustumCulled=false;
+confettiMesh.renderOrder=4;
+confettiMesh.count=0;
+
+scene.add(confettiMesh);
+
+const confetti=[];
+const dummy=new THREE.Object3D();
+
+function popConfetti(x,y,amount,direction=0) {
+  for(let i=0;i<amount;i++) {
+    if(confetti.length>=MAX_CONFETTI) break;
+
+    confetti.push({
+      x,y,
+      z:rand(10,55),
+      vx:rand(-320,320)+direction*150,
+      vy:rand(-690,-220),
+      w:rand(4,10),
+      h:rand(8,20),
+      rx:rand(0,TAU),
+      ry:rand(0,TAU),
+      rz:rand(0,TAU),
+      spin:rand(-9,9),
+      age:0,
+      life:rand(3.5,7),
+      shade:Math.random()>.4
+        ? rand(.7,1)
+        : rand(.015,.17)
+    });
+  }
+}
+
+function updateConfetti(dt) {
+  for(let i=confetti.length-1;i>=0;i--) {
+    let p=confetti[i];
+
+    p.age+=dt;
+
+    p.vy+=380*dt;
+    p.vy=Math.min(190,p.vy);
+
+    p.vx*=Math.pow(.52,dt);
+
+    p.x+=(
+      p.vx+Math.sin(p.age*5+p.z)*37
+    )*dt;
+
+    p.y+=p.vy*dt;
+
+    p.rx+=p.spin*dt;
+    p.ry+=p.spin*.7*dt;
+    p.rz+=p.spin*.55*dt;
+
+    if(p.y>H+40||p.age>p.life) {
+      confetti.splice(i,1);
+    }
+  }
+
+  confettiMesh.count=confetti.length;
+
+  for(let i=0;i<confetti.length;i++) {
+    const p=confetti[i];
+
+    dummy.position.set(
+      p.x-W/2,
+      H/2-p.y,
+      p.z
+    );
+
+    dummy.rotation.set(p.rx,p.ry,p.rz);
+    dummy.scale.set(p.w,p.h,1);
+
+    dummy.updateMatrix();
+    confettiMesh.setMatrixAt(i,dummy.matrix);
+
+    confettiMesh.setColorAt(
+      i,
+      new THREE.Color(p.shade,p.shade,p.shade)
+    );
+  }
+
+  confettiMesh.instanceMatrix.needsUpdate=true;
+
+  if(confettiMesh.instanceColor) {
+    confettiMesh.instanceColor.needsUpdate=true;
+  }
+}
+
+// --------------------------------------------------
+// CHAMPAGNE CORKS AND STREAMERS
+// --------------------------------------------------
+
+let corks=[];
+let streamers=[];
+
+function launchCork(x,y,direction) {
+  corks.push({
+    x,y,
+    vx:direction*rand(160,340),
+    vy:rand(-620,-420),
+    angle:rand(-2,2),
+    spin:rand(-16,16),
+    age:0,
+    startX:x,
+    startY:y
+  });
+
+  for(let i=0;i<4;i++) {
+    streamers.push({
+      x,y,
+      vx:rand(-260,260),
+      vy:rand(-480,-270),
+      age:0,
+      phase:rand(0,TAU),
+      white:Math.random()>.4
+    });
+  }
+}
+
+function drawCorks(dt) {
+  for(let i=corks.length-1;i>=0;i--) {
+    let p=corks[i];
+
+    p.age+=dt;
+    p.vy+=480*dt;
+    p.x+=p.vx*dt;
+    p.y+=p.vy*dt;
+    p.angle+=p.spin*dt;
+
+    if(p.age<.25) {
+      line(
+        p.startX,p.startY,
+        p.x,p.y,
+        WHITE,3
+      );
+
+      for(let j=0;j<6;j++) {
+        circle(
+          p.startX+rand(-18,18),
+          p.startY-rand(0,70),
+          rand(1,4),
+          WHITE,null
+        );
+      }
+    }
+
+    save();
+    move(p.x,p.y);
+    c.rotate(p.angle);
+
+    rounded(-7,-12,14,24,4,"#bcbcbc",BLACK,3);
+    rounded(-10,-12,20,8,3,WHITE,BLACK,2);
+
+    line(-4,3,3,3,BLACK,1.5);
+    line(-3,7,5,7,BLACK,1.5);
+
+    restore();
+
+    if(p.age>4||p.y>H+30) {
+      corks.splice(i,1);
+    }
+  }
+
+  for(let i=streamers.length-1;i>=0;i--) {
+    let p=streamers[i];
+
+    p.age+=dt;
+
+    save();
+    c.globalAlpha=clamp(1-p.age/3,0,1);
+
+    pathStart();
+
+    for(let j=0;j<35;j++) {
+      let a=Math.max(0,p.age-j*.012);
+
+      let x=p.x+p.vx*a+
+        Math.sin(a*40+p.phase)*10;
+
+      let y=p.y+p.vy*a+220*a*a;
+
+      if(j===0) c.moveTo(x,y);
+      else c.lineTo(x,y);
+    }
+
+    finish(
+      null,
+      p.white?WHITE:BLACK,
+      3
+    );
+
+    restore();
+
+    if(p.age>3) streamers.splice(i,1);
+  }
+}
+
+// --------------------------------------------------
+// MIDNIGHT TITLE
+// --------------------------------------------------
+
+function drawCelebrationTitle(t) {
+  let elapsed=t-19;
+
+  let entrance=clamp(elapsed*2.4,0,1);
+  let scale=1-Math.pow(1-entrance,3);
+
+  scale+=Math.sin(entrance*PI)*.17;
+
+  save();
+
+  move(640,355+Math.sin(t*4)*4);
+  c.scale(scale,scale);
+  c.rotate(Math.sin(t*2.5)*.012);
+
+  // Folded ribbon ends.
+  polygon([
+    [-365,-24],[-270,-28],
+    [-270,35],[-369,38],
+    [-340,7]
+  ],WHITE,BLACK,5);
+
+  polygon([
+    [365,-24],[270,-28],
+    [270,35],[369,38],
+    [340,7]
+  ],WHITE,BLACK,5);
+
+  pathStart();
+  c.moveTo(-317,-31);
+
+  c.quadraticCurveTo(
+    0,-55,317,-31
+  );
+
+  c.lineTo(317,32);
+
+  c.quadraticCurveTo(
+    0,13,-317,32
+  );
+
+  c.closePath();
+
+  finish(BLACK,WHITE,5);
+
+  let message="HAPPY NEW YEAR!";
+
+  for(let i=0;i<message.length;i++) {
+    let u=(i-(message.length-1)/2);
+    let x=u*37;
+
+    save();
+    move(
+      x,
+      -7+Math.sin(t*6+i*.55)*3
+    );
+
+    c.rotate(Math.sin(t*4+i)*.05);
+
+    text(message[i],0,0,43,WHITE);
+    restore();
+  }
+
+  star(-337,0,13,BLACK);
+  star(337,0,13,BLACK);
+
+  restore();
+}
+
+// --------------------------------------------------
+// VINTAGE FILM OVERLAY
+// --------------------------------------------------
+
+const noiseCanvas=document.createElement("canvas");
+noiseCanvas.width=320;
+noiseCanvas.height=180;
+
+const noiseCtx=noiseCanvas.getContext("2d");
+const noiseData=noiseCtx.createImageData(320,180);
+
+let scratches=[];
+
+function drawFilm(t,phase) {
+  // Grain.
+  for(let i=0;i<noiseData.data.length;i+=4) {
+    let v=Math.random()>.5?255:0;
+
+    noiseData.data[i]=v;
+    noiseData.data[i+1]=v;
+    noiseData.data[i+2]=v;
+    noiseData.data[i+3]=Math.random()*19;
+  }
+
+  noiseCtx.putImageData(noiseData,0,0);
+
+  c.imageSmoothingEnabled=false;
+  c.drawImage(noiseCanvas,0,0,W,H);
+  c.imageSmoothingEnabled=true;
+
+  // Slight projector flicker.
+  rect(
+    0,0,W,H,
+    `rgba(255,255,255,${rand(0,.027)})`
+  );
+
+  // Random vertical film scratches.
+  if(Math.random()<.085) {
+    scratches.push({
+      x:rand(20,W-20),
+      life:Math.floor(rand(2,12)),
+      width:rand(.4,1.4)
+    });
+  }
+
+  for(let i=scratches.length-1;i>=0;i--) {
+    const s=scratches[i];
+
+    line(
+      s.x,0,
+      s.x+rand(-3,3),H,
+      "rgba(255,255,255,.27)",
+      s.width
+    );
+
+    s.x+=rand(-1,1);
+    s.life--;
+
+    if(s.life<=0) scratches.splice(i,1);
+  }
+
+  // Dust.
+  for(let i=0;i<12;i++) {
+    circle(
+      rand(0,W),
+      rand(0,H),
+      rand(.3,1.7),
+      Math.random()>.5
+        ?"rgba(255,255,255,.4)"
+        :"rgba(0,0,0,.35)",
+      null
+    );
+  }
+
+  // Circular vignette.
+  let vignette=c.createRadialGradient(
+    640,350,245,
+    640,350,735
+  );
+
+  vignette.addColorStop(0,"rgba(0,0,0,0)");
+  vignette.addColorStop(.7,"rgba(0,0,0,.10)");
+  vignette.addColorStop(1,"rgba(0,0,0,.72)");
+
+  rect(0,0,W,H,vignette);
+
+  // Rounded silent-picture aperture.
+  save();
+
+  c.beginPath();
+  c.rect(0,0,W,H);
+  c.roundRect(8,8,W-16,H-16,37);
+
+  c.fillStyle="#080808";
+  c.fill("evenodd");
+
+  restore();
+
+  rounded(
+    9,9,W-18,H-18,
+    36,null,"#171717",5
+  );
+}
+
+// --------------------------------------------------
+// OPTIONAL WEB AUDIO SOUNDTRACK
+// --------------------------------------------------
+
+let audio=null;
+let master=null;
+let soundEnabled=false;
+
+let lastMusicBeat=-1;
+let lastTick=-1;
+
+function initAudio() {
+  if(audio) return;
+
+  audio=new AudioContext();
+
+  master=audio.createGain();
+  master.gain.value=.32;
+
+  const filter=audio.createBiquadFilter();
+  filter.type="lowpass";
+  filter.frequency.value=3500;
+
+  master.connect(filter);
+  filter.connect(audio.destination);
+}
+
+function note(freq,duration,type="triangle",volume=.12,delay=0) {
+  if(!audio||!soundEnabled) return;
+
+  let start=audio.currentTime+delay;
+
+  const osc=audio.createOscillator();
+  const gain=audio.createGain();
+
+  osc.type=type;
+  osc.frequency.value=freq;
+
+  gain.gain.setValueAtTime(.001,start);
+  gain.gain.exponentialRampToValueAtTime(
+    volume,start+.012
+  );
+
+  gain.gain.exponentialRampToValueAtTime(
+    .001,start+duration
+  );
+
+  osc.connect(gain);
+  gain.connect(master);
+
+  osc.start(start);
+  osc.stop(start+duration+.02);
+}
+
+function noiseSound(duration=.12,volume=.12,frequency=1200) {
+  if(!audio||!soundEnabled) return;
+
+  const length=Math.floor(
+    audio.sampleRate*duration
+  );
+
+  const buffer=audio.createBuffer(
+    1,length,audio.sampleRate
+  );
+
+  const data=buffer.getChannelData(0);
+
+  for(let i=0;i<length;i++) {
+    data[i]=Math.random()*2-1;
+  }
+
+  let src=audio.createBufferSource();
+  src.buffer=buffer;
+
+  let gain=audio.createGain();
+  let filter=audio.createBiquadFilter();
+
+  filter.type="bandpass";
+  filter.frequency.value=frequency;
+
+  gain.gain.setValueAtTime(
+    volume,audio.currentTime
+  );
+
+  gain.gain.exponentialRampToValueAtTime(
+    .001,audio.currentTime+duration
+  );
+
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(master);
+
+  src.start();
+}
+
+function playBell() {
+  for(let i=0;i<4;i++) {
+    note(523.25,1.6,"sine",.3,i*.52);
+    note(785,1.3,"sine",.13,i*.52);
+    note(1046.5,1.1,"sine",.1,i*.52);
+  }
+}
+
+function playPop() {
+  note(135,.15,"square",.18);
+  noiseSound(.30,.48,700);
+}
+
+function updateSound(t,phase,count) {
+  if(!soundEnabled) return;
+
+  if(phase==="count") {
+    if(count!==lastTick) {
+      lastTick=count;
+
+      note(980,.09,"square",.12);
+      note(490,.18,"triangle",.13,.04);
+      noiseSound(.06,.13,1500);
+    }
+
+    return;
+  }
+
+  let tempo=phase==="midnight"?148:126;
+  let beat=Math.floor(t*(tempo/60)*2);
+
+  if(beat===lastMusicBeat) return;
+  lastMusicBeat=beat;
+
+  const melody=[
+    392,466.16,523.25,587.33,
+    523.25,466.16,392,329.63,
+    349.23,392,440,523.25,
+    493.88,440,392,293.66
+  ];
+
+  const roots=[130.81,164.81,174.61,196];
+
+  let root=roots[Math.floor(beat/8)%4];
+
+  if(beat%2===0) {
+    note(
+      root*(beat%4===0?1:1.5),
+      .26,"triangle",.19
+    );
+
+    note(70,.12,"sine",.21);
+  } else {
+    note(root*2,.16,"triangle",.08,.025);
+    note(root*2.5,.16,"triangle",.06,.025);
+    note(root*3,.16,"triangle",.06,.025);
+
+    noiseSound(.09,.07,2600);
+  }
+
+  note(
+    melody[beat%melody.length],
+    .19,
+    "triangle",
+    .11,
+    beat%2?.035:0
+  );
+
+  if(phase==="midnight"&&beat%4===0) {
+    note(
+      melody[beat%melody.length]*1.5,
+      .25,"sawtooth",.035
+    );
+  }
+}
+
+// --------------------------------------------------
+// ANIMATION TIMELINE
+// --------------------------------------------------
+
+//  0–9 seconds: dancing and drinking
+//  9–19 seconds: synchronized countdown
+// 19–33 seconds: midnight celebration
+
+const LOOP=33;
+
+let startTime=performance.now();
+let previousTime=startTime;
+let previousT=0;
+
+let nextFirework=19;
+let nextPop=19;
+let nextRain=19;
+
+let midnightTriggered=false;
+
+function resetEffects() {
+  confetti.length=0;
+  bursts.length=0;
+  corks.length=0;
+  streamers.length=0;
+
+  nextFirework=19;
+  nextPop=19;
+  nextRain=19;
+
+  midnightTriggered=false;
+  lastTick=-1;
+  lastMusicBeat=-1;
+}
+
+function triggerMidnight() {
+  midnightTriggered=true;
+
+  playBell();
+  playPop();
+
+  popConfetti(80,540,110,1);
+  popConfetti(1200,540,110,-1);
+  popConfetti(640,480,130);
+
+  launchCork(458,411,-1);
+  launchCork(1190,400,-1);
+  launchCork(245,425,1);
+  launchCork(943,420,1);
+
+  launchFirework(125,150,115);
+  launchFirework(1150,155,115);
+  launchFirework(355,170,105);
+  launchFirework(925,160,105);
+
+  nextFirework=19.5;
+  nextPop=20.4;
+  nextRain=19.6;
+}
+
+function celebrationEffects(t) {
+  if(!midnightTriggered) {
+    triggerMidnight();
+  }
+
+  if(t>=nextFirework) {
+    nextFirework=t+rand(.32,.72);
+
+    let left=Math.random()>.5;
+
+    launchFirework(
+      left?rand(70,407):rand(873,1210),
+      rand(80,281),
+      rand(65,145)
+    );
+
+    noiseSound(.5,.12,rand(350,950));
+  }
+
+  if(t>=nextPop) {
+    nextPop=t+rand(1.1,2.1);
+
+    let left=Math.random()>.5;
+
+    launchCork(
+      left?rand(180,450):rand(850,1170),
+      rand(365,480),
+      left?1:-1
+    );
+
+    popConfetti(
+      left?150:1130,
+      525,
+      55,
+      left?1:-1
+    );
+
+    playPop();
+  }
+
+  if(t>=nextRain) {
+    nextRain=t+.32;
+
+    for(let i=0;i<12;i++) {
+      if(confetti.length>=MAX_CONFETTI) break;
+
+      confetti.push({
+        x:rand(0,W),
+        y:rand(-80,-5),
+        z:rand(10,60),
+        vx:rand(-100,100),
+        vy:rand(20,130),
+        w:rand(4,10),
+        h:rand(8,17),
+        rx:rand(0,TAU),
+        ry:rand(0,TAU),
+        rz:rand(0,TAU),
+        spin:rand(-8,8),
+        age:0,
+        life:7,
+        shade:Math.random()>.4?.9:.035
+      });
+    }
+  }
+}
+
+function animate(now) {
+  requestAnimationFrame(animate);
+
+  // Hold the illustrated animation near the cadence
+  // of vintage hand-drawn cartoons.
+  if(now-previousTime<1000/30) return;
+
+  let dt=Math.min(
+    (now-previousTime)/1000,
+    .07
+  );
+
+  previousTime=now;
+
+  let t=((now-startTime)/1000)%LOOP;
+
+  if(t<previousT) resetEffects();
+
+  previousT=t;
+
+  let phase=t<9
+    ?"party"
+    :t<19
+    ?"count"
+    :"midnight";
+
+  let countdownTime=t-9;
+  let count=10-Math.floor(countdownTime);
+  let fraction=countdownTime-Math.floor(countdownTime);
+
+  // Quantized pose timing gives the characters
+  // a hand-inked animation cadence.
+  const pose=Math.floor(t*18)/18;
+
+  if(phase==="midnight") {
+    celebrationEffects(t);
+  }
+
+  updateSound(t,phase,count);
+
+  // Fireworks behind the partygoers.
+  drawFireworks(dt);
+
+  // Character plane.
+  c=actors.ctx;
+  c.clearRect(0,0,W,H);
+
+  // Rear row.
+  for(let i=0;i<6;i++) {
+    drawGuest(
+      guests[i],
+      pose,
+      phase,
+      fraction
+    );
+  }
+
+  drawClock(
+    pose,
+    phase,
+    count,
+    fraction
+  );
+
+  // Front row.
+  for(let i=6;i<guests.length;i++) {
+    drawGuest(
+      guests[i],
+      pose,
+      phase,
+      fraction
+    );
+  }
+
+  if(phase==="count") {
+    let scale=.82+
+      Math.pow(1-fraction,3)*.25;
+
+    speechBubble(
+      138,294,
+      count+"!",
+      scale,
+      1
+    );
+
+    speechBubble(
+      359,253,
+      count+"!",
+      scale*.93,
+      -1
+    );
+
+    speechBubble(
+      930,252,
+      count+"!",
+      scale*.93,
+      1
+    );
+
+    speechBubble(
+      1141,296,
+      count+"!",
+      scale,
+      -1
+    );
+
+    // A little excitement drawn around the clock.
+    for(let side of [-1,1]) {
+      for(let i=0;i<3;i++) {
+        let length=10+Math.pow(1-fraction,3)*25;
+        let y=85+i*25;
+
+        line(
+          640+side*150,
+          y,
+          640+side*(150+length),
+          y+(i-1)*10,
+          WHITE,4
+        );
+      }
+    }
+  }
+
+  if(phase==="midnight") {
+    drawCelebrationTitle(t);
+  }
+
+  actors.texture.needsUpdate=true;
+
+  // Three-dimensional flying paper.
+  updateConfetti(dt);
+
+  // Foreground effects.
+  c=foreground.ctx;
+  c.clearRect(0,0,W,H);
+
+  drawCorks(dt);
+
+  // Bright flash at midnight.
+  if(t>=19&&t<19.3) {
+    const amount=1-(t-19)/.3;
+
+    rect(
+      0,0,W,H,
+      `rgba(255,255,255,${amount*.72})`
+    );
+  }
+
+  // A short iris-like fade between loops.
+  let fade=0;
+
+  if(t<.65) {
+    fade=1-t/.65;
+  }
+
+  if(t>32.35) {
+    fade=(t-32.35)/.65;
+  }
+
+  if(fade>0) {
+    rect(
+      0,0,W,H,
+      `rgba(0,0,0,${clamp(fade,0,1)})`
+    );
+  }
+
+  drawFilm(t,phase);
+
+  foreground.texture.needsUpdate=true;
+
+  // Tiny mechanical projector weave.
+  let jitterX=rand(-.6,.6);
+  let jitterY=rand(-.5,.5);
+
+  scenery.mesh.position.x=jitterX;
+  scenery.mesh.position.y=jitterY;
+
+  actors.mesh.position.x=jitterX;
+  actors.mesh.position.y=jitterY;
+
+  fireworksLayer.mesh.position.x=jitterX;
+  fireworksLayer.mesh.position.y=jitterY;
+
+  renderer.render(scene,camera);
+}
+
+requestAnimationFrame(animate);
+
+// --------------------------------------------------
+// INTERFACE
+// --------------------------------------------------
+
+document.getElementById("sound").onclick=async()=>{
+  initAudio();
+
+  if(audio.state==="suspended") {
+    await audio.resume();
+  }
+
+  soundEnabled=!soundEnabled;
+
+  master.gain.setTargetAtTime(
+    soundEnabled?.32:0,
+    audio.currentTime,
+    .03
+  );
+
+  document.getElementById("sound").textContent=
+    soundEnabled
+      ?"♫ SOUND ON"
+      :"♫ SOUND OFF";
+};
+
+document.getElementById("restart").onclick=()=>{
+  startTime=performance.now();
+  previousT=0;
+  resetEffects();
+};
+
+document.getElementById("midnight").onclick=()=>{
+  startTime=performance.now()-9000;
+  previousT=9;
+  resetEffects();
+};
+
+document.getElementById("fullscreen").onclick=()=>{
+  if(!document.fullscreenElement) {
+    stage.requestFullscreen?.();
+  } else {
+    document.exitFullscreen?.();
+  }
+};
+
+</script>
+</body>
+</html>

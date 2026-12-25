@@ -1,0 +1,1639 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Labyrinth of the Peristyle</title>
+<style>
+  html, body { margin:0; height:100%; background:#000; overflow:hidden; }
+  body { font-family: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; color:#ddd; }
+  canvas { display:block; width:100vw; height:100vh; height:100dvh; object-fit:contain; }
+  #rec.on { background:#eee; color:#111; }
+  .panel { background:rgba(8,8,8,.72); border:1px solid rgba(220,220,220,.28); outline:1px solid rgba(220,220,220,.12); outline-offset:3px; }
+  #hud { position:fixed; inset:0; pointer-events:none; transition:opacity .6s; }
+  #hud.hidden { opacity:0; visibility:hidden; transition:opacity .6s, visibility 0s .6s; }
+  #hud > * { pointer-events:auto; }
+  #title { position:absolute; top:18px; left:22px; pointer-events:none; text-shadow:0 1px 6px #000; }
+  #title h1 { margin:0; font-size:clamp(14px,2.2vw,22px); font-weight:normal; letter-spacing:.28em; text-transform:uppercase; }
+  #status { margin-top:6px; font-size:13px; letter-spacing:.14em; color:#bbb; }
+  #controls { position:absolute; left:50%; bottom:calc(18px + env(safe-area-inset-bottom)); transform:translateX(-50%);
+              display:flex; flex-wrap:wrap; gap:10px 18px; justify-content:center; align-items:center; padding:12px 18px; width:max-content; max-width:calc(100vw - 60px); box-sizing:border-box; }
+  label { display:flex; flex-direction:column; gap:3px; font-size:11px; letter-spacing:.18em; text-transform:uppercase; color:#aaa; }
+  input[type=range] { width:96px; accent-color:#ccc; }
+  select, button { font:inherit; font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:#eee; background:#151515; border:1px solid #666; padding:7px 12px; cursor:pointer; }
+  button:hover, button:focus-visible { background:#2c2c2c; border-color:#ccc; }
+  #start { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); text-align:center; padding:22px 30px; width:min(340px, calc(100vw - 80px)); }
+  #start p { margin:0 0 14px; font-size:14px; line-height:1.5; color:#bbb; }
+  #start button { font-size:15px; padding:12px 22px; }
+  #show { position:fixed; right:14px; top:14px; opacity:0; pointer-events:none; transition:opacity .5s; }
+  #show.visible { opacity:.7; pointer-events:auto; }
+  #msg { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:30px; letter-spacing:.2em; pointer-events:none; }
+  body.idle { cursor:none; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="msg">CARVING THE TEMPLE&hellip;</div>
+
+<div id="hud">
+  <div id="title">
+    <h1>Labyrinth of the Peristyle</h1>
+    <div id="status">Silence</div>
+  </div>
+  <div id="controls" class="panel">
+    <label>Volume <input id="vMaster" type="range" min="0" max="100" value="80"></label>
+    <label>Footsteps <input id="vSteps" type="range" min="0" max="100" value="75"></label>
+    <label>Wind <input id="vWind" type="range" min="0" max="100" value="65"></label>
+    <label>Menace <input id="vDread" type="range" min="0" max="100" value="70"></label>
+    <label>Pace <input id="pace" type="range" min="40" max="130" value="80"></label>
+    <label>Detail
+      <select id="detail">
+        <option value="auto">Auto</option><option value="0.4">Low</option>
+        <option value="0.65">Medium</option><option value="1">High</option>
+      </select>
+    </label>
+    <label>Video size
+      <select id="vsize">
+        <option value="screen">As on screen</option>
+        <option value="1280x720">720p wide</option><option value="1920x1080">1080p wide</option>
+        <option value="720x1280">720p upright</option><option value="1080x1920">1080p upright</option>
+      </select>
+    </label>
+    <button id="rec">Record (R)</button>
+    <button id="pause">Pause</button>
+    <button id="full">Full screen</button>
+    <button id="hide">Hide (H)</button>
+  </div>
+</div>
+
+<div id="start" class="panel">
+  <p>Something else is down here.<br>Headphones recommended.</p>
+  <button id="enter">Enter the labyrinth</button>
+</div>
+<button id="show">Show HUD</button>
+
+<script id="frag" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+precision highp int;
+uniform vec3 iResolution;
+uniform float iTime;
+uniform int uZero;   // always 0: stops the compiler unrolling the big loops
+out vec4 outColor;
+// ---------------------------------------------------------------------------
+// Labyrinth of the Peristyle (Greyscale Greek Temple Maze)
+//
+// Features:
+// - Winding, subtly twisting corridor path with camera strictly inside
+// - Crisp beveled staircases leading up & down between temple levels
+// - Branching perpendicular cross-corridors with receding steps & colonnades
+// - Free-standing fluted Doric columns with entasis, bases & capitals
+// - Recessed stepped ceiling coffers & carved transverse architraves
+// - Anti-aliased interlocking Greek key (meander) borders, diamond rosettes,
+//   tesserae mosaic tiles & ashlar marble masonry
+// - A crouching hoplite (sword & aspis) sneaking ahead, footfalls on the treads
+// - Chiaroscuro greyscale lighting with soft shadows, AO & clerestory haze
+// ---------------------------------------------------------------------------
+
+#define MAX_STEPS   128
+#define MAX_DIST    52.0
+#define SURF_DIST   0.004
+
+#define SEG_LEN     20.0
+#define STEP_START  12.0
+#define STEP_LEN    8.0
+#define NUM_STEPS   8.0
+#define LEVEL_H     2.4
+
+#define CORR_W      3.25
+#define CORR_H      5.6
+#define SIDE_CENTER 6.0
+#define SIDE_HW     2.15
+#define SIDE_END    15.5
+
+#define PI 3.14159265359
+
+#define CAM_SPEED   2.85
+#define SOL_AHEAD   6.0     // how far the soldier walks in front of the camera
+
+// ---------------------------------------------------------------------------
+// Math & Procedural Helpers
+// ---------------------------------------------------------------------------
+
+mat2 rot2(float a) {
+    float c = cos(a), s = sin(a);
+    return mat2(c, -s, s, c);
+}
+
+float hash21(vec2 p) {
+    p = fract(p * vec2(127.1, 311.7));
+    p += dot(p, p + 34.53);
+    return fract(p.x * p.y);
+}
+
+float noise2(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    mat2 m = mat2(0.80, -0.60, 0.60, 0.80);
+    for (int i = 0; i < 4; i++) {
+        v += a * noise2(p);
+        p = m * p * 2.05;
+        a *= 0.5;
+    }
+    return v;
+}
+
+float sdBox2(vec2 p, vec2 b) {
+    vec2 d = abs(p) - b;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+}
+
+float sdBox3(vec3 p, vec3 b) {
+    vec3 d = abs(p) - b;
+    return length(max(d, 0.0)) + min(max(d.x, max(d.y, d.z)), 0.0);
+}
+
+float sdSeg2(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a, ba = b - a;
+    float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+
+// ---------------------------------------------------------------------------
+// Winding Temple Path & Multi-Level Staircase Definition
+// ---------------------------------------------------------------------------
+
+float pathX(float z) {
+    return sin(z * 0.085) * 4.5 + sin(z * 0.039 + 1.1) * 3.0;
+}
+
+float dPathX(float z) {
+    return cos(z * 0.085) * (4.5 * 0.085) + cos(z * 0.039 + 1.1) * (3.0 * 0.039);
+}
+
+// Subtle corkscrew twist along the corridor
+float pathTwist(float z) {
+    return sin(z * 0.055) * 0.22;
+}
+
+// Periodic temple floor level (guaranteed change of -1 or +1 every segment)
+// Pattern: 0, 1, 2, 1, 0, -1, -2, -1
+float levelOf(float idx) {
+    float m = mod(idx, 8.0);
+    if (m < 4.0) return 2.0 - abs(m - 2.0);
+    return abs(m - 6.0) - 2.0;
+}
+
+// Smooth floor elevation used for camera & twisting pivot
+float smoothFloorY(float z) {
+    float idx = floor(z / SEG_LEN);
+    float lz = z - idx * SEG_LEN;
+    float h0 = levelOf(idx) * LEVEL_H;
+    float h1 = levelOf(idx + 1.0) * LEVEL_H;
+    float t = smoothstep(STEP_START - 0.5, SEG_LEN, lz);
+    return mix(h0, h1, t);
+}
+
+// Discrete step elevation (used to seat columns firmly on stairs/landings)
+float stepFloorY(float z) {
+    float idx = floor(z / SEG_LEN);
+    float lz = z - idx * SEG_LEN;
+    float h0 = levelOf(idx) * LEVEL_H;
+    float h1 = levelOf(idx + 1.0) * LEVEL_H;
+    if (lz < STEP_START) return h0;
+    float k = clamp(floor(lz - STEP_START), 0.0, NUM_STEPS - 1.0);
+    float rise = (h1 - h0) / NUM_STEPS;
+    return h0 + (k + 1.0) * rise;
+}
+
+// Ceiling height smoothly tracks floor levels
+float ceilYAt(float z) {
+    return smoothFloorY(z) + CORR_H;
+}
+
+// Transform world point p into corridor-local frame:
+// q.x = signed horizontal offset from corridor center
+// q.y = twisted world-equivalent elevation
+// q.z = world z
+vec3 toLocal(vec3 p) {
+    float px = pathX(p.z);
+    float sy = smoothFloorY(p.z);
+    float midY = sy + CORR_H * 0.5;
+    float tw = pathTwist(p.z);
+    vec2 rel = rot2(tw) * vec2(p.x - px, p.y - midY);
+    return vec3(rel.x, rel.y + midY, p.z);
+}
+
+// ---------------------------------------------------------------------------
+// Greek Architectural Ornament Functions (Distance-field Mosaics)
+// ---------------------------------------------------------------------------
+
+// Exact single-line interlocking Greek Key (Meander) in [0,8] x [0,5]
+float greekKey(vec2 p, float aa) {
+    vec2 lp = vec2(mod(p.x, 8.0), p.y);
+    float d = 10.0;
+    d = min(d, sdSeg2(lp, vec2(0.0, 0.0), vec2(4.0, 0.0)));
+    d = min(d, sdSeg2(lp, vec2(4.0, 0.0), vec2(4.0, 2.0)));
+    d = min(d, sdSeg2(lp, vec2(4.0, 2.0), vec2(2.0, 2.0)));
+    d = min(d, sdSeg2(lp, vec2(2.0, 2.0), vec2(2.0, 4.0)));
+    d = min(d, sdSeg2(lp, vec2(2.0, 4.0), vec2(6.0, 4.0)));
+    d = min(d, sdSeg2(lp, vec2(6.0, 4.0), vec2(6.0, 0.0)));
+    d = min(d, sdSeg2(lp, vec2(6.0, 0.0), vec2(8.0, 0.0)));
+    return smoothstep(0.52 + aa, 0.52 - aa, d);
+}
+
+// Rich marble mosaic band with framing stripes & meander
+float meanderBand(vec2 uv, float aa) {
+    float v = uv.y;
+    if (v < -1.15 || v > 5.15) return -1.0;
+    float k = 0.0;
+    // Outer dark borders
+    if (abs(v + 0.95) < 0.22 || abs(v - 4.95) < 0.22) return 1.0;
+    if (v >= -0.35 && v <= 4.35) {
+        k = greekKey(vec2(uv.x, v), aa);
+    }
+    return k;
+}
+
+// Opus tessellatum floor mosaic (meander borders + diamonds + 8-point rosettes)
+float floorMosaic(float qx, float z, float dist) {
+    float aa = clamp(0.05 + dist * 0.012, 0.05, 0.45);
+    float ax = abs(qx);
+
+    // Base pale/mid marble
+    float m = 0.72;
+
+    // Twin Greek key borders flanking the central nave
+    if (ax > 1.32 && ax < 2.18) {
+        float bu = z * 3.1;
+        float bv = (ax - 1.46) / 0.145;
+        float band = meanderBand(vec2(bu, bv), aa);
+        if (band >= 0.0) {
+            m = mix(0.84, 0.16, band);
+        }
+    }
+    // Outer colonnade stylobate border (darker honed marble)
+    else if (ax >= 2.18) {
+        float seam = smoothstep(0.04, 0.0, abs(fract(z * 0.5) - 0.5));
+        float aislePat = step(0.5, mod(floor(ax * 2.5) + floor(z * 1.25), 2.0));
+        m = mix(0.28, 0.42, aislePat) * (1.0 - 0.35 * seam);
+    }
+    // Central mosaic nave: alternating square bays with nested diamonds & rosettes
+    else {
+        vec2 bay = vec2(qx / 2.64 + 0.5, z / 2.64);
+        vec2 f = fract(bay) - 0.5;
+        vec2 af = abs(f);
+        float manh = af.x + af.y;      // diamond metric
+        float cheb = max(af.x, af.y);  // square metric
+        float r = length(f);
+        float ang = atan(f.y, f.x);
+
+        // Dark square frame
+        float frame = smoothstep(0.42, 0.44, cheb) - smoothstep(0.48, 0.50, cheb);
+        // Outer concentric diamonds
+        float dia1 = smoothstep(0.02, 0.0, abs(manh - 0.42) - 0.015);
+        float dia2 = smoothstep(0.02, 0.0, abs(manh - 0.31) - 0.012);
+        // Checker corners outside diamond
+        float corner = smoothstep(0.41, 0.43, manh);
+        // 8-petal Greek rosette medallion in center
+        float petal = 0.15 + 0.075 * cos(ang * 8.0);
+        float rosOut = smoothstep(petal + 0.012, petal - 0.012, r);
+        float rosIn = smoothstep(0.065, 0.05, r);
+        float ring = smoothstep(0.018, 0.0, abs(r - 0.235) - 0.01);
+
+        m = 0.80;
+        m = mix(m, 0.24, corner * 0.85);
+        m = mix(m, 0.15, clamp(frame + dia1 + ring, 0.0, 1.0));
+        m = mix(m, 0.36, dia2);
+        m = mix(m, 0.20, rosOut * 0.9);
+        m = mix(m, 0.86, rosIn);
+    }
+
+    // Fine hand-laid tesserae tile grid with subtle value jitter
+    vec2 tileUV = vec2(qx, z) * 14.0;
+    vec2 ti = floor(tileUV);
+    vec2 tf = fract(tileUV);
+    float grout = smoothstep(0.08, 0.01, min(min(tf.x, 1.0 - tf.x), min(tf.y, 1.0 - tf.y)));
+    float fadeGrout = smoothstep(24.0, 4.0, dist);
+    float tileVar = (hash21(ti) - 0.5) * 0.11;
+    m += tileVar * fadeGrout;
+    m *= 1.0 - grout * 0.28 * fadeGrout;
+
+    return clamp(m, 0.06, 0.96);
+}
+
+// ---------------------------------------------------------------------------
+// The Hoplite: a crouched, jointed soldier (lives in corridor-local space)
+//
+// He faces +z, so his right (sword) side is -x and his left (shield) side +x.
+// Footfalls are spaced one unit apart at z = n + 0.5, which is the middle of a
+// stair tread, so every step he takes on a flight lands squarely on a stair.
+// The pose is solved once per pixel in setupSoldier(), not inside map().
+// ---------------------------------------------------------------------------
+
+#define MAT_NONE    0
+#define MAT_SKIN    1
+#define MAT_BRONZE  2
+#define MAT_CREST   3
+#define MAT_CLOTH   4
+#define MAT_SHIELD  5
+#define MAT_BLADE   6
+#define MAT_LEATHER 7
+
+vec3 gHip, gChest, gHead, gLook;
+vec3 gHipJ[2], gKnee[2], gFoot[2];
+vec3 gShoulder[2], gElbow[2], gHand[2];
+vec3 gShieldC, gShieldN, gBladeDir;
+
+// How far outside his bounding box we stop using the cheap box distance.
+// Small while finding the surface; shade() widens it, otherwise the box
+// itself leaves ghost shadows and AO on the floor.
+float gSolMargin = 0.15;
+
+// Stride cycle of one foot: planted for 60%, swinging for 40%
+vec3 footPos(float bodyZ, int i) {
+    float first = 0.5 + float(i);
+    float s = (bodyZ - (first - 0.6)) / 2.0;
+    float n = floor(s);
+    float w = clamp((fract(s) - 0.6) / 0.4, 0.0, 1.0);
+
+    float za = first + 2.0 * n;
+    float zb = za + 2.0;
+    float ya = stepFloorY(za);
+    float yb = stepFloorY(zb);
+
+    // Going up, lift early to clear the nosing; going down, drop late
+    float wy = (yb > ya) ? smoothstep(0.0, 0.65, w) : smoothstep(0.35, 1.0, w);
+    float lift = 0.20 * sin(w * PI);
+
+    return vec3(0.0, mix(ya, yb, wy) + lift, mix(za, zb, smoothstep(0.0, 1.0, w)));
+}
+
+// Two-bone joint: place the knee so both bones keep their length, bent towards 'pole'
+vec3 solveJoint(vec3 a, vec3 b, float len, vec3 pole) {
+    vec3 ab = b - a;
+    float l2 = max(dot(ab, ab), 1e-4);
+    vec3 side = normalize(pole - ab * dot(pole, ab) / l2);
+    return 0.5 * (a + b) + side * sqrt(max(len * len - 0.25 * l2, 0.0));
+}
+
+void setupSoldier(float camZ, float time) {
+    float z = camZ + SOL_AHEAD;
+    float x = 0.20 + 0.16 * sin(z * 0.23);     // cautious weave along the nave
+
+    vec3 fl = footPos(z, 0);
+    vec3 fr = footPos(z, 1);
+    fl.x = x + 0.17;
+    fr.x = x - 0.17;
+
+    float avgY = 0.5 * (fl.y + fr.y);
+    float lowY = min(fl.y, fr.y);
+    float dip = 0.035 * cos(2.0 * PI * (z - 0.5));
+    float hipY = min(avgY + 0.76, lowY + 0.90) - dip;
+
+    float sw = sin(PI * (z - 0.5));            // gait swing, -1..1
+    float glance = sin(time * 0.9) + 0.35 * sin(time * 2.3);
+    float yaw = clamp(glance, -1.0, 1.0) * 0.75;
+
+    gHip   = vec3(x, hipY, z - 0.04);
+    gChest = gHip + vec3(0.0, 0.47, 0.19);
+    gLook  = vec3(sin(yaw), 0.0, cos(yaw));
+    gHead  = gChest + vec3(0.0, 0.33, 0.09);
+
+    gFoot[0] = fl;
+    gFoot[1] = fr;
+    for (int i = 0; i < 2; i++) {
+        float s = (i == 0) ? 1.0 : -1.0;       // +1 left, -1 right
+        gHipJ[i] = gHip + vec3(0.12 * s, -0.02, 0.0);
+        gKnee[i] = solveJoint(gHipJ[i], gFoot[i] + vec3(0.0, 0.09, 0.0), 0.47,
+                              vec3(0.15 * s, 0.1, 1.0));
+        gShoulder[i] = gChest + vec3(0.25 * s, 0.05, 0.0);
+    }
+
+    // Left arm: forearm through the shield straps
+    gElbow[0] = gChest + vec3(0.40, -0.23, 0.03);
+    gHand[0]  = gChest + vec3(0.42, -0.19, 0.36);
+    gShieldN  = normalize(vec3(0.72, 0.04, 0.69));
+    gShieldC  = gChest + vec3(0.50, -0.17, 0.17 + 0.02 * sw);
+
+    // Right arm: sword held low and out to the side, ready
+    gElbow[1] = gChest + vec3(-0.45, -0.24, -0.10 - 0.05 * sw);
+    gHand[1]  = gChest + vec3(-0.58, -0.36,  0.14 - 0.08 * sw);
+    gBladeDir = normalize(vec3(-0.55, 0.30 + 0.04 * sw, 0.72));
+}
+
+// Tapered capsule
+float sdLimb(vec3 p, vec3 a, vec3 b, float ra, float rb) {
+    vec3 pa = p - a, ba = b - a;
+    float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+    return length(pa - ba * h) - mix(ra, rb, h);
+}
+
+void addPart(inout float d, inout int m, float dNew, int mNew) {
+    if (dNew < d) { d = dNew; m = mNew; }
+}
+
+float sdSoldier(vec3 p, out int mat) {
+    mat = MAT_NONE;
+
+    // Bounding box early-out keeps the rest of the scene cheap
+    float bound = sdBox3(p - (gHip + vec3(0.0, 0.05, 0.15)), vec3(1.35, 1.35, 1.20));
+    if (bound > gSolMargin) return bound;
+
+    float d = 10.0;
+
+    // Legs: bare thigh, bronze greave, sandal
+    for (int i = 0; i < 2; i++) {
+        vec3 ankle = gFoot[i] + vec3(0.0, 0.09, 0.0);
+        addPart(d, mat, sdLimb(p, gHipJ[i], gKnee[i], 0.105, 0.068), MAT_SKIN);
+        addPart(d, mat, sdLimb(p, gKnee[i], ankle, 0.078, 0.048), MAT_BRONZE);
+        addPart(d, mat, sdLimb(p, gFoot[i] + vec3(0.0, 0.045, -0.07),
+                                  gFoot[i] + vec3(0.0, 0.040,  0.15), 0.055, 0.042), MAT_LEATHER);
+        // Arms
+        addPart(d, mat, sdLimb(p, gShoulder[i], gElbow[i], 0.082, 0.058), MAT_SKIN);
+        addPart(d, mat, sdLimb(p, gElbow[i], gHand[i], 0.062, 0.044), MAT_SKIN);
+        addPart(d, mat, length(p - gHand[i]) - 0.058, MAT_SKIN);
+        // Shoulder guard
+        addPart(d, mat, length(p - gShoulder[i] - vec3(0.0, 0.025, 0.0)) - 0.105, MAT_BRONZE);
+    }
+
+    // Cuirass (slightly flattened), belt and neck
+    vec3 tp = p;
+    tp.x = gHip.x + (p.x - gHip.x) * 0.80;
+    addPart(d, mat, sdLimb(tp, gHip + vec3(0.0, 0.08, 0.02), gChest, 0.135, 0.185), MAT_BRONZE);
+    addPart(d, mat, sdLimb(tp, gHip + vec3(0.0, 0.07, 0.02), gHip + vec3(0.0, 0.11, 0.03), 0.155, 0.155), MAT_LEATHER);
+    addPart(d, mat, sdLimb(p, gChest, gHead, 0.072, 0.060), MAT_SKIN);
+
+    // Pteruges: flared skirt of leather strips
+    vec3 sp = p - gHip;
+    float ang = atan(sp.z, sp.x);
+    float flare = 0.165 + clamp(0.10 - sp.y, 0.0, 0.35) * 0.30;
+    float skirt = max(length(sp.xz * vec2(0.9, 1.05)) - flare, max(sp.y - 0.08, -0.22 - sp.y));
+    skirt += 0.010 * smoothstep(0.55, 0.95, abs(sin(ang * 11.0))) * step(sp.y, 0.02);
+    addPart(d, mat, skirt * 0.85, MAT_CLOTH);
+
+    // Short cloak: narrow at the shoulders, swaying, with deep folds
+    vec3 cp = p - gChest;
+    float fall = clamp(-cp.y, 0.0, 0.55);
+    float cx = cp.x + 0.05 * sin(PI * (gHip.z - 0.5)) * fall;
+    float fold = sin(cx * 30.0);
+    float cz = -0.19 - fall * 0.42 + 0.030 * fold * fall;
+    float hem = -0.50 - 0.04 * sin(cx * 19.0);
+    float cloak = max(abs(cp.z - cz) - 0.014,
+                  max(abs(cx) - (0.11 + fall * 0.14), max(cp.y - 0.07, hem - cp.y)));
+    addPart(d, mat, cloak * 0.65, MAT_CLOTH);
+
+    // Corinthian helmet, turning as he checks the side passages
+    vec3 right = vec3(gLook.z, 0.0, -gLook.x);
+    vec3 hp = p - gHead;
+    hp = vec3(dot(hp, right), hp.y, dot(hp, gLook));
+    float helm = length(hp * vec3(1.06, 0.94, 0.98)) - 0.150;
+    float nape = max(length(hp.xz) - (0.140 - hp.y * 0.15), max(hp.y, -0.13 - hp.y));
+    nape = max(nape, hp.z - 0.07);
+    helm = min(helm, nape);
+    float slit = min(sdBox3(hp - vec3(0.0, -0.005, 0.15), vec3(0.095, 0.022, 0.07)),
+                     sdBox3(hp - vec3(0.0, -0.090, 0.15), vec3(0.018, 0.085, 0.07)));
+    helm = max(helm, -slit);
+    addPart(d, mat, helm, MAT_BRONZE);
+
+    // Horsehair crest: an arc running front to back over the crown
+    vec2 c = vec2(hp.z, hp.y - 0.04);
+    float arc = max(abs(length(c) - 0.195) - 0.062, -(c.y + 0.55 * c.x + 0.02));
+    arc = max(arc, -c.y - 0.12);
+    float crest = max(arc, abs(hp.x) - 0.028) - 0.008;
+    crest += 0.006 * sin(atan(c.y, c.x) * 38.0);
+    addPart(d, mat, crest * 0.8, MAT_CREST);
+
+    // Aspis: dished round shield with a raised rim and boss
+    vec3 s = p - gShieldC;
+    float h = dot(s, gShieldN);
+    float r = length(s - gShieldN * h);
+    float dish = max(abs(h + 0.34 * r * r - 0.030) - 0.020, r - 0.42);
+    addPart(d, mat, dish * 0.85, MAT_SHIELD);
+    addPart(d, mat, length(vec2(r - 0.42, h + 0.030)) - 0.028, MAT_BRONZE);
+    addPart(d, mat, length(p - gShieldC - gShieldN * 0.045) - 0.070, MAT_BRONZE);
+
+    // Xiphos: grip, pommel, cross-guard and leaf-shaped blade
+    vec3 hand = gHand[1];
+    vec3 bSide = normalize(cross(gBladeDir, vec3(0.0, 1.0, 0.0)));
+    vec3 bFace = cross(bSide, gBladeDir);
+    vec3 b = p - hand;
+    vec3 bp = vec3(dot(b, bSide), dot(b, gBladeDir), dot(b, bFace));
+    addPart(d, mat, sdLimb(p, hand - gBladeDir * 0.10, hand + gBladeDir * 0.08, 0.026, 0.026), MAT_LEATHER);
+    addPart(d, mat, length(p - hand + gBladeDir * 0.12) - 0.040, MAT_BRONZE);
+    // blade is rolled so its flat catches the light
+    vec2 rb = rot2(1.0) * bp.xz;
+    addPart(d, mat, sdBox3(vec3(rb.x, bp.y - 0.10, rb.y), vec3(0.095, 0.018, 0.030)) - 0.008, MAT_BRONZE);
+    float u = clamp((bp.y - 0.11) / 0.72, 0.0, 1.0);
+    float halfW = 0.048 + 0.024 * sin(u * PI * 1.25 - 0.3);
+    halfW *= 1.0 - smoothstep(0.72, 1.0, u);
+    float blade = max(abs(rb.x) - halfW, max(abs(rb.y) - 0.014 * (1.0 - 0.5 * u),
+                      max(0.11 - bp.y, bp.y - 0.83)));
+    addPart(d, mat, blade * 0.8, MAT_BLADE);
+
+    return d;
+}
+
+// ---------------------------------------------------------------------------
+// Geometry SDF Primitives (Positive = Air, Negative = Solid)
+// ---------------------------------------------------------------------------
+
+// Fluted Doric Column SDF (returns positive outside column, <=0 inside)
+float sdDoricColumn(vec3 p, vec3 basePos, float h, float rad) {
+    float y = p.y - basePos.y;
+    vec2 dxz = p.xz - basePos.xz;
+    float dHoriz = length(dxz);
+
+    // Quick bounding early-out
+    if (dHoriz > rad + 1.4 && y > -0.5 && y < h + 0.5) {
+        return dHoriz - (rad + 0.35);
+    }
+
+    float ty = clamp(y / max(h, 0.5), 0.0, 1.0);
+
+    // Classical entasis (subtle taper & convex swell)
+    float r = rad * (1.0 - 0.14 * ty + 0.04 * sin(ty * PI));
+
+    // 16 concave Doric flutes separated by sharp arrises
+    float fluteMask = smoothstep(0.05, 0.10, ty) * smoothstep(0.93, 0.87, ty);
+    float ang = atan(dxz.y, dxz.x);
+    float flute = abs(sin(ang * 8.0)) * (rad * 0.095) * fluteMask;
+
+    // Shaft cylinder (slightly clamped in height)
+    float dShaft = max(dHoriz - (r - flute), max(-y, y - h));
+
+    // Square base plinth + round torus collar
+    float dPlinth = sdBox3(vec3(dxz.x, y - 0.10, dxz.y), vec3(rad * 1.42, 0.12, rad * 1.42)) - 0.02;
+    float dTorus = length(vec2(dHoriz - rad * 1.06, y - 0.25)) - rad * 0.20;
+
+    // Echinus (flared neck ring) + square Abacus capital pressing to ceiling
+    float echR = rad * mix(0.95, 1.38, smoothstep(h - 0.56, h - 0.22, y));
+    float dEchinus = max(dHoriz - echR, max(h - 0.56 - y, y - (h - 0.20)));
+    float dAbacus = sdBox3(vec3(dxz.x, y - (h - 0.10), dxz.y), vec3(rad * 1.50, 0.12, rad * 1.50)) - 0.02;
+
+    return min(min(dShaft, min(dPlinth, dTorus)), min(dEchinus, dAbacus));
+}
+
+// Solid step slab (returns positive in air, <=0 inside solid)
+float sdFloorBlock(float lz, float y, float x0, float x1, float topY, float bevel) {
+    float cx = 0.5 * (x0 + x1);
+    float hx = 0.5 * (x1 - x0) - bevel;
+    float cy = topY - 12.0;
+    float hy = 12.0 - bevel;
+    return sdBox2(vec2(lz - cx, y - cy), vec2(hx, hy)) - bevel;
+}
+
+// Exact solid-below distance for flat landings + 8 beveled stone steps
+float sdMainFloor(float qy, float lz, float idx) {
+    float h0 = levelOf(idx) * LEVEL_H;
+    float h1 = levelOf(idx + 1.0) * LEVEL_H;
+    float rise = (h1 - h0) / NUM_STEPS;
+
+    // Current landing [0, 12] (overlaps [-1, 0] to match previous segment's final step)
+    float d = sdFloorBlock(lz, qy, -1.0, STEP_START, h0, 0.022);
+
+    // Next landing [20, 32]
+    d = min(d, sdFloorBlock(lz, qy, SEG_LEN, SEG_LEN + 12.0, h1, 0.022));
+
+    // Only check previous step when near start of segment
+    if (lz < 2.2) {
+        float prevH0 = levelOf(idx - 1.0) * LEVEL_H;
+        float prevRise = (h0 - prevH0) / NUM_STEPS;
+        float kPrev = NUM_STEPS - 2.0;
+        d = min(d, sdFloorBlock(lz, qy, -2.0, -1.0, prevH0 + (kPrev + 1.0) * prevRise, 0.022));
+    }
+
+    // Evaluate nearest 3 steps in [12, 20] for exact Euclidean SDF
+    if (lz > STEP_START - 2.5) {
+        float kf = clamp(floor(lz - STEP_START), 0.0, NUM_STEPS - 1.0);
+        for (int i = -1; i <= 1; i++) {
+            float k = clamp(kf + float(i), 0.0, NUM_STEPS - 1.0);
+            float x0 = STEP_START + k;
+            float yt = h0 + (k + 1.0) * rise;
+            d = min(d, sdFloorBlock(lz, qy, x0, x0 + 1.0, yt, 0.022));
+        }
+    }
+
+    return d;
+}
+
+// Recessed stepped Greek ceiling coffers
+float ceilingCoffers(float qx, float z, float dCeilBase) {
+    if (dCeilBase > 0.85) return dCeilBase;
+    vec2 cell = fract(vec2(qx, z) * 0.62) - 0.5;
+    float box = max(abs(cell.x), abs(cell.y));
+    // Two-step inset recess
+    float recess = smoothstep(0.37, 0.34, box) * 0.14
+                 + smoothstep(0.28, 0.25, box) * 0.16;
+    // Small sculpted rosette boss in center
+    float boss = smoothstep(0.11, 0.08, length(cell)) * 0.09;
+    return dCeilBase + (recess - boss) * 0.85;
+}
+
+// Side corridor floor elevation with receding steps into maze depths
+float sideFloorAt(float ax, float h0, float idx, float sideSign) {
+    if (ax < 6.0) return h0;
+    // Alternate ascending / descending side passages for maze depth
+    float dir = mod(idx + (sideSign > 0.0 ? 0.0 : 1.0), 2.0) * 2.0 - 1.0; // -1 or +1
+    float k = clamp(floor((ax - 6.0) / 0.95), 0.0, 5.0);
+    return h0 + (k + 1.0) * 0.28 * dir;
+}
+
+// Complete Scene SDF (Positive = empty air, Negative = solid marble)
+float map(vec3 p) {
+    vec3 q = toLocal(p);
+    float qx = q.x;
+    float qy = q.y;
+    float z = q.z;
+
+    float idx = floor(z / SEG_LEN);
+    float lz = z - idx * SEG_LEN;
+    float h0 = levelOf(idx) * LEVEL_H;
+    float ceilY = ceilYAt(z);
+
+    // 1. MAIN CORRIDOR INTERIOR
+    float ax = abs(qx);
+    float dWalls = CORR_W - ax;
+
+    // Subtle pilaster & dado wall molding relief
+    if (dWalls < 0.35 && lz < STEP_START) {
+        float pil = smoothstep(0.20, 0.14, abs(mod(lz + 0.0, 2.0) - 1.0));
+        float dado = step(qy - h0, 1.05);
+        float capDado = smoothstep(0.08, 0.0, abs(qy - h0 - 1.08));
+        dWalls -= (0.045 * dado + 0.06 * capDado + 0.05 * pil * (1.0 - dado * 0.5));
+    }
+
+    float dFloor = sdMainFloor(qy, lz, idx);
+    float dCeil = ceilingCoffers(qx, z, ceilY - qy);
+    float dMain = min(dWalls, min(dFloor, dCeil));
+
+    // 2. INTERSECTING BRANCHING SIDE CORRIDORS (centered at lz = 6.0)
+    float sideZDist = abs(lz - SIDE_CENTER);
+    if (sideZDist < SIDE_HW + 2.5) {
+        float sSign = (qx >= 0.0) ? 1.0 : -1.0;
+        float dir = mod(idx + (sSign > 0.0 ? 0.0 : 1.0), 2.0) * 2.0 - 1.0;
+
+        float dSideZ = SIDE_HW - sideZDist;
+        float dSideEnd = SIDE_END - ax;
+        float dSideCeil = (h0 + CORR_H) - qy;
+
+        // Exact side stair floor (landing + nearest receding steps)
+        float dSideFloor = sdFloorBlock(ax, qy, 0.0, 6.0, h0, 0.02);
+        if (ax > 4.2) {
+            float kf = clamp(floor((ax - 6.0) / 0.95), 0.0, 5.0);
+            for (int i = -1; i <= 1; i++) {
+                float k = clamp(kf + float(i), 0.0, 5.0);
+                float sx0 = 6.0 + k * 0.95;
+                dSideFloor = min(dSideFloor, sdFloorBlock(ax, qy, sx0, sx0 + 0.95, h0 + (k + 1.0) * 0.28 * dir, 0.02));
+            }
+            dSideFloor = min(dSideFloor, sdFloorBlock(ax, qy, 11.7, SIDE_END + 1.0, h0 + 6.0 * 0.28 * dir, 0.02));
+        }
+
+        // Open up ceiling slightly for coffer detail inside side gallery
+        dSideCeil = ceilingCoffers(qx, z, dSideCeil);
+
+        float dSideRoom = min(min(dSideZ, dSideEnd), min(dSideFloor, dSideCeil));
+        // Union of empty corridor spaces
+        dMain = max(dMain, dSideRoom);
+    }
+
+    float d = dMain;
+
+    // 3. MONUMENTAL TRANSVERSE ARCHITRAVES (framing each corridor transition)
+    float archZ = min(min(abs(lz), abs(lz - SEG_LEN)), abs(lz - STEP_START));
+    if (archZ < 1.2) {
+        float beamBot = ceilY - 0.88;
+        float dBeam = sdBox3(vec3(qx, qy - (ceilY + 0.20), archZ), vec3(CORR_W + 0.3, 1.08, 0.30)) - 0.025;
+        // Slight lower molding step on architrave
+        float dMolding = sdBox3(vec3(qx, qy - (beamBot + 0.06), archZ), vec3(CORR_W + 0.3, 0.09, 0.37)) - 0.015;
+        d = min(d, min(dBeam, dMolding));
+    }
+
+    // 4. FLUTED DORIC COLUMNS
+    // Main colonnade positions carefully leave the cross-corridor [3.65, 8.35] wide open
+    float colX = 2.48;
+    float colRad = 0.36;
+    if (ax > 1.0 && ax < 4.1) {
+        // Choose nearest column z inside segment
+        float cz = 1.5;
+        float minDz = abs(lz - 1.5);
+        float cands[6];
+        cands[0] = 3.62;
+        cands[1] = 8.38;
+        cands[2] = 10.50;
+        cands[3] = 13.50;
+        cands[4] = 16.00;
+        cands[5] = 18.50;
+        for (int i = 0; i < 6; i++) {
+            float dz = abs(lz - cands[i]);
+            if (dz < minDz) {
+                minDz = dz;
+                cz = cands[i];
+            }
+        }
+        // Check wrap at segment seam (previous segment's last column at -1.5)
+        if (abs(lz + 1.5) < minDz) {
+            cz = -1.5;
+            minDz = abs(lz + 1.5);
+        }
+        if (minDz < 1.35) {
+            float worldCZ = idx * SEG_LEN + cz;
+            float cBaseY = stepFloorY(worldCZ);
+            float cTopY = ceilYAt(worldCZ);
+            float dCol = sdDoricColumn(vec3(ax, qy, z), vec3(colX, cBaseY, worldCZ), cTopY - cBaseY, colRad);
+            d = min(d, dCol);
+        }
+    }
+
+    // Side corridor receding colonnade (visible when glancing down branching corridors)
+    if (ax > 4.2 && sideZDist < SIDE_HW + 0.4) {
+        float cellX = clamp(floor((ax - 5.2) / 2.8 + 0.5), 0.0, 3.0);
+        float scx = 5.2 + cellX * 2.8;
+        float sczOff = 1.62;
+        float scz = idx * SEG_LEN + SIDE_CENTER + (lz >= SIDE_CENTER ? sczOff : -sczOff);
+        float sBaseY = sideFloorAt(scx, h0, idx, (qx >= 0.0 ? 1.0 : -1.0));
+        float sTopY = h0 + CORR_H;
+        float dSideCol = sdDoricColumn(vec3(ax, qy, z), vec3(scx, sBaseY, scz), sTopY - sBaseY, 0.30);
+        d = min(d, dSideCol);
+    }
+
+    // 5. STEPPED BALUSTRADE CHEEK-WALLS framing staircase entries
+    if (ax > 2.25 && lz > STEP_START - 0.8 && lz < SEG_LEN - 0.2) {
+        float h1 = levelOf(idx + 1.0) * LEVEL_H;
+        float t = clamp((lz - STEP_START) / STEP_LEN, 0.0, 1.0);
+        float curbH = mix(h0, h1, t) + 0.45;
+        float dCurb = sdBox3(vec3(ax - 2.95, qy - (curbH - 2.0), lz - 16.0), vec3(0.35, 2.0, 4.05)) - 0.02;
+        d = min(d, dCurb);
+    }
+
+    // 6. THE HOPLITE
+    int solMat;
+    d = min(d, sdSoldier(q, solMat));
+
+    // Lipschitz safety factor for smooth curve + gentle twist
+    return d * 0.76;
+}
+
+// ---------------------------------------------------------------------------
+// Raymarching, Normals, Soft Shadows & Ambient Occlusion
+// ---------------------------------------------------------------------------
+
+float rayMarch(vec3 ro, vec3 rd) {
+    float t = 0.0;
+    for (int i = uZero; i < MAX_STEPS; i++) {
+        vec3 p = ro + rd * t;
+        float d = map(p);
+        if (abs(d) < SURF_DIST) break;
+        t += d;
+        if (t > MAX_DIST) break;
+    }
+    return t;
+}
+
+vec3 calcNormal(vec3 p) {
+    vec3 n = vec3(0.0);
+    for (int i = uZero; i < 4; i++) {
+        vec3 e = 2.0 * vec3((((i + 3) >> 1) & 1), ((i >> 1) & 1), (i & 1)) - 1.0;
+        n += e * map(p + 0.006 * e);
+    }
+    return normalize(n);
+}
+
+float calcAO(vec3 p, vec3 n) {
+    float occ = 0.0;
+    float sca = 1.0;
+    for (int i = uZero; i < 5; i++) {
+        float h = 0.06 + 0.16 * float(i);
+        float d = map(p + h * n);
+        occ += (h - d) * sca;
+        sca *= 0.68;
+    }
+    return clamp(1.0 - 1.55 * occ, 0.08, 1.0);
+}
+
+float calcSoftShadow(vec3 ro, vec3 rd, float maxT) {
+    float res = 1.0;
+    float t = 0.08;
+    for (int i = uZero; i < 16; i++) {
+        float h = map(ro + rd * t);
+        if (h < 0.002) return 0.12;
+        res = min(res, 6.0 * h / t);
+        t += clamp(h, 0.08, 0.65);
+        if (t > maxT) break;
+    }
+    return clamp(res, 0.12, 1.0);
+}
+
+// ---------------------------------------------------------------------------
+// Material & Greyscale Chiaroscuro Shading
+// ---------------------------------------------------------------------------
+
+vec3 shade(vec3 p, vec3 rd, float dist, vec3 camPos) {
+    gSolMargin = 2.5;   // true soldier distances for normals, AO and shadows
+
+    vec3 n = calcNormal(p);
+    vec3 q = toLocal(p);
+    float qx = q.x;
+    float qy = q.y;
+    float z = q.z;
+
+    float idx = floor(z / SEG_LEN);
+    float lz = z - idx * SEG_LEN;
+    float h0 = levelOf(idx) * LEVEL_H;
+    float ceilY = ceilYAt(z);
+    float ax = abs(qx);
+
+    // Subtle world marble veining
+    float vein = fbm(vec2(qx + qy * 0.6, z * 0.7) * 1.4);
+    float fine = fbm(vec2(qx * 3.1, z * 2.2 + qy * 1.7));
+    float marble = mix(0.85, 1.08, smoothstep(0.32, 0.68, vein));
+
+    // Surface classification in local temple coordinates
+    float isUp = step(0.68, n.y);
+    float isDown = step(0.68, -n.y);
+    float isSideCorridor = step(CORR_W + 0.05, ax);
+    float isWallX = step(0.75, abs(n.x)) * step(CORR_W - 0.18, ax);
+
+    float albedo = 0.68;
+    float specAmt = 0.25;
+    float rough = 0.45;
+
+    int solMat;
+    float dSol = sdSoldier(q, solMat);
+    bool isSoldier = solMat != MAT_NONE && dSol < 0.02;
+
+    if (isSoldier) {
+        if      (solMat == MAT_SKIN)    { albedo = 0.46; specAmt = 0.15; }
+        else if (solMat == MAT_BRONZE)  { albedo = 0.34; specAmt = 1.10; rough = 0.18; }
+        else if (solMat == MAT_CREST)   {
+            albedo = 0.07 + 0.80 * step(0.5, fract((z - gHead.z) * 11.0));   // banded plume
+            specAmt = 0.08;
+        }
+        else if (solMat == MAT_CLOTH)   { albedo = 0.16; specAmt = 0.05; }
+        else if (solMat == MAT_BLADE)   { albedo = 0.85; specAmt = 1.40; rough = 0.10; }
+        else if (solMat == MAT_LEATHER) { albedo = 0.10; specAmt = 0.20; }
+        else {
+            // Shield: concentric painted rings, visible front and back
+            vec3 s = q - gShieldC;
+            float r = length(s - gShieldN * dot(s, gShieldN));
+            float ring = max(1.0 - step(0.025, abs(r - 0.32)), 1.0 - step(0.014, abs(r - 0.20)));
+            albedo = mix(0.20, 0.72, ring);
+            specAmt = 0.55;
+            rough = 0.28;
+        }
+    } else if (isUp > 0.5) {
+        // FLOOR & STAIR TREADS
+        if (isSideCorridor < 0.5) {
+            if (lz < STEP_START) {
+                // Resplendent mosaic nave + interlocking Greek key borders
+                albedo = floorMosaic(qx, z, dist) * mix(0.90, 1.08, vein);
+                specAmt = 0.52;
+                rough = 0.24;
+            } else {
+                // Marble stair treads with Greek border trim
+                float st = fract(lz - STEP_START);
+                float treadEdge = smoothstep(0.09, 0.02, min(st, 1.0 - st));
+                float centerRun = smoothstep(1.35, 1.25, ax);
+                float runner = mix(0.46, 0.78, centerRun);
+                float trim = smoothstep(0.04, 0.0, abs(ax - 1.32) - 0.04);
+                albedo = mix(runner, 0.18, trim) * marble * (1.0 - 0.25 * treadEdge);
+                specAmt = 0.42;
+                rough = 0.30;
+            }
+        } else {
+            // Side corridor checkered marble floor
+            float chk = mod(floor(ax * 1.1) + floor(z * 1.1), 2.0);
+            albedo = mix(0.30, 0.72, chk) * marble;
+            specAmt = 0.35;
+        }
+    } else if (isDown > 0.5) {
+        // CEILING COFFERS & ARCHITRAVES
+        vec2 cell = fract(vec2(qx, z) * 0.62) - 0.5;
+        float box = max(abs(cell.x), abs(cell.y));
+        float deep = smoothstep(0.27, 0.23, box);
+        albedo = mix(0.66, 0.46, deep) * marble;
+        specAmt = 0.10;
+    } else if (isWallX > 0.5 && isSideCorridor < 0.5) {
+        // MAIN TEMPLE WALLS: ashlar stone masonry + Greek Key upper frieze
+        float wy = qy - h0;
+        float aa = clamp(0.05 + dist * 0.014, 0.05, 0.45);
+        // Ashlar courses
+        float row = floor(wy * 1.6);
+        vec2 buv = vec2(z * 0.65 + row * 0.5, wy * 1.6);
+        vec2 bf = fract(buv);
+        float mortar = smoothstep(0.045, 0.008, min(min(bf.x, 1.0 - bf.x), min(bf.y, 1.0 - bf.y)));
+        float blockTone = 0.62 + (hash21(vec2(floor(buv.x), row)) - 0.5) * 0.14;
+        albedo = blockTone * marble * (1.0 - 0.42 * mortar);
+
+        // Dark honed dado slab near base
+        if (wy < 1.05) {
+            albedo *= 0.62;
+        }
+
+        // Upper Greek Key (meander) frieze band right below ceiling
+        float friezeY = (ceilY - qy - 0.90) / 0.11;
+        float band = meanderBand(vec2(z * 4.2, friezeY), aa);
+        if (band >= 0.0) {
+            albedo = mix(0.84, 0.14, band);
+        }
+        specAmt = 0.16;
+    } else {
+        // FLUTED COLUMNS, ARCHITRAVES, STAIR RISERS
+        float isRiser = step(STEP_START - 0.05, lz) * step(abs(n.z), 1.0) * step(0.75, abs(n.z)) * step(qy - ceilY, -1.2);
+        if (isRiser > 0.5 && isSideCorridor < 0.5) {
+            // Subtle Greek key carved along each stair riser
+            float ry = (fract((qy - h0) / 0.3) - 0.15) * 8.0;
+            float aa = clamp(0.06 + dist * 0.014, 0.06, 0.5);
+            float rk = meanderBand(vec2(qx * 3.8, ry), aa);
+            albedo = (rk >= 0.0) ? mix(0.76, 0.24, rk) : 0.68;
+            albedo *= marble;
+        } else {
+            // Pale carved Pentelic marble for fluted columns & capitals
+            albedo = mix(0.76, 0.90, fine) * marble;
+            specAmt = 0.28;
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Chiaroscuro Temple Lighting (Clerestory oculi + stairwell lamps)
+    // -----------------------------------------------------------------------
+    float ao = calcAO(p, n);
+
+    // Nearest clerestory light pool directly above cross-corridor intersection
+    float lightSeg = floor((z + 4.0) / SEG_LEN);
+    vec3 lPos1 = vec3(pathX(lightSeg * SEG_LEN + SIDE_CENTER),
+                      levelOf(lightSeg) * LEVEL_H + CORR_H - 0.65,
+                      lightSeg * SEG_LEN + SIDE_CENTER);
+
+    // Secondary light pool floating above the next staircase landing
+    float stairSeg = floor(z / SEG_LEN);
+    vec3 lPos2 = vec3(pathX(stairSeg * SEG_LEN + STEP_START + 4.0),
+                      smoothFloorY(stairSeg * SEG_LEN + STEP_START + 4.0) + CORR_H - 0.85,
+                      stairSeg * SEG_LEN + STEP_START + 4.0);
+
+    // Soft camera-carried lantern slightly ahead of viewer to reveal marble detail
+    vec3 lPos3 = camPos + vec3(0.0, 0.45, 0.0);
+
+    float lightVal = 0.0;
+
+    // Clerestory Light 1 (with real soft shadow!)
+    {
+        vec3 toL = lPos1 - p;
+        float dL = length(toL);
+        vec3 lDir = toL / max(dL, 0.001);
+        float att = 1.0 / (1.0 + 0.022 * dL * dL);
+        float diff = max(dot(n, lDir), 0.0);
+        float sh = calcSoftShadow(p + n * 0.03, lDir, min(dL, 14.0));
+        vec3 h = normalize(lDir - rd);
+        float spec = pow(max(dot(n, h), 0.0), mix(18.0, 64.0, 1.0 - rough)) * specAmt;
+        lightVal += (diff * 2.1 + spec * 1.4) * att * sh;
+    }
+
+    // Stairwell Clerestory Light 2 (sculpts every step riser!)
+    {
+        vec3 toL = lPos2 - p;
+        float dL = length(toL);
+        vec3 lDir = toL / max(dL, 0.001);
+        float att = 1.0 / (1.0 + 0.032 * dL * dL);
+        float diff = max(dot(n, lDir), 0.0);
+        vec3 h = normalize(lDir - rd);
+        float spec = pow(max(dot(n, h), 0.0), 32.0) * specAmt;
+        lightVal += (diff * 1.45 + spec * 0.9) * att;
+    }
+
+    // Gentle viewer lantern fill
+    {
+        vec3 toL = lPos3 - p;
+        float dL = length(toL);
+        vec3 lDir = toL / max(dL, 0.001);
+        float att = 1.0 / (1.0 + 0.095 * dL * dL);
+        float diff = max(dot(n, lDir), 0.0);
+        lightVal += diff * 0.58 * att;
+    }
+
+    // Cool edge light so the soldier separates from the masonry behind him
+    if (isSoldier) {
+        float rimL = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
+        lightVal += rimL * (0.35 + 0.65 * max(n.y, 0.0)) * 1.1;
+    }
+
+    // Subtle specular Fresnel sheen on burnished marble mosaics
+    float fres = pow(1.0 - max(dot(n, -rd), 0.0), 4.0);
+    float ambient = 0.085 + 0.065 * (0.5 + 0.5 * n.y);
+
+    float lum = albedo * (ambient + lightVal) * ao + fres * specAmt * 0.16 * ao;
+
+    // Subtle volumetric atmospheric haze / fog receding into labyrinth depths
+    float fog = 1.0 - exp(-dist * 0.044);
+    float hazeGlow = 0.055; // deep moody grey mist instead of flat pitch black
+    lum = mix(lum, hazeGlow, fog);
+
+    // Subtle light-shaft glow near clerestory oculi intersections
+    float shaftZ = abs(lz - SIDE_CENTER);
+    float shaft = exp(-shaftZ * shaftZ * 0.22) * exp(-ax * ax * 0.10) * smoothstep(2.0, 26.0, dist);
+    lum += shaft * 0.09;
+
+    return vec3(lum);
+}
+
+// ---------------------------------------------------------------------------
+// Main Image
+// ---------------------------------------------------------------------------
+
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = (fragCoord - 0.5 * iResolution.xy) / iResolution.y;
+
+    // Camera travels smoothly through twisting corridors & up/down stairs
+    float camZ = iTime * CAM_SPEED;
+    setupSoldier(camZ, iTime);
+    // One soft dip per footfall, locked to the soldier's gait
+    float bob = -0.022 * cos(2.0 * PI * (camZ + SOL_AHEAD - 0.5));
+    float sway = 0.04 * sin(PI * (camZ + SOL_AHEAD - 0.5));
+
+    float cTW = pathTwist(camZ);
+    float cSY = smoothFloorY(camZ);
+    float cMidY = cSY + CORR_H * 0.5;
+    vec2 camRel = rot2(-cTW) * vec2(sway, 1.88 + bob - CORR_H * 0.5);
+    vec3 ro = vec3(pathX(camZ) + camRel.x, cMidY + camRel.y, camZ);
+
+    // Look ahead along the winding path & upcoming flight of stairs
+    float tarZ = camZ + 5.6;
+    float tTW = pathTwist(tarZ);
+    float tSY = smoothFloorY(tarZ);
+    float tMidY = tSY + CORR_H * 0.5;
+    vec2 tarRel = rot2(-tTW) * vec2(0.0, 1.42 - CORR_H * 0.5);   // tipped down to keep his feet in frame
+    vec3 ta = vec3(pathX(tarZ) + tarRel.x, tMidY + tarRel.y, tarZ);
+
+    // Camera roll banks naturally into curves & partially resists the twist
+    // so the temple corridor visually corkscrews ahead of the viewer
+    float roll = -0.35 * cTW - dPathX(camZ) * 0.14;
+    vec3 upGuide = vec3(sin(roll), cos(roll), 0.0);
+
+    vec3 fwd = normalize(ta - ro);
+    vec3 right = normalize(cross(fwd, upGuide));
+    vec3 up = cross(right, fwd);
+
+    // Wide architectural lens to emphasize monumental colonnades & height
+    vec3 rd = normalize(fwd * 1.32 + uv.x * right + uv.y * up);
+
+    // Raymarch scene
+    float dist = rayMarch(ro, rd);
+    vec3 col = vec3(0.055);
+    if (dist < MAX_DIST) {
+        vec3 p = ro + rd * dist;
+        col = shade(p, rd, dist, ro);
+    }
+
+    // Tone mapping (rich monochrome contrast) & gamma correction
+    float l = col.x;
+    l = l / (0.85 + l);                    // filmic shoulder roll-off
+    l = pow(max(l, 0.0), 0.4545);          // linear -> sRGB
+    l = smoothstep(0.02, 0.98, l);         // crisp silver-gelatin contrast
+
+    // Gentle vignette & subtle monochrome grain
+    float vig = 1.0 - dot(uv, uv) * 0.28;
+    float grain = (hash21(fragCoord + fract(iTime) * 100.0) - 0.5) * 0.028;
+    l = clamp(l * vig + grain, 0.0, 1.0);
+
+    fragColor = vec4(vec3(l), 1.0);
+}
+void main() { mainImage(outColor, gl_FragCoord.xy); }
+</script>
+
+<script>
+"use strict";
+/* ---------- constants shared with the shader ---------- */
+const CAM_SPEED = 2.85, SOL_AHEAD = 6.0, SEG_LEN = 20, STEP_START = 12, SIDE_CENTER = 6;
+
+const $ = id => document.getElementById(id);
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const rand = (a, b) => a + Math.random() * (b - a);
+const mod = (x, m) => ((x % m) + m) % m;
+function levelOf(i) { const m = mod(i, 8); return m < 4 ? 2 - Math.abs(m - 2) : Math.abs(m - 6) - 2; }
+
+/* =====================================================================
+   SOUND: everything is synthesised, no audio files
+   ===================================================================== */
+class Soundscape {
+  constructor(ctx) {
+    this.ctx = ctx;
+    const g = (v, dest) => { const n = ctx.createGain(); n.gain.value = v; if (dest) n.connect(dest); return n; };
+    this.gain = g;
+
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -14; comp.ratio.value = 5; comp.release.value = 0.3;
+    comp.connect(ctx.destination);
+    this.output = comp;          // tapped by the video recorder
+    this.master = g(0.8, comp);
+
+    // Great stone hall
+    const verb = ctx.createConvolver();
+    verb.buffer = this.impulse(4.2);
+    this.verb = g(1, null); this.verb.connect(verb); verb.connect(g(0.9, this.master));
+
+    // Bouncing echo between the corridor walls
+    this.echo = g(1, null);
+    const dl = ctx.createDelay(2), dr = ctx.createDelay(2);
+    dl.delayTime.value = 0.27; dr.delayTime.value = 0.41;
+    const damp = this.filter("lowpass", 1600), fb = g(0.36, null);
+    this.echo.connect(dl); dl.connect(dr); dr.connect(damp); damp.connect(fb); fb.connect(dl);
+    dl.connect(this.panner(-0.7, this.master)); dr.connect(this.panner(0.7, this.master));
+    dr.connect(g(0.4, this.verb));
+
+    this.steps = g(0.75, this.master);
+    this.wind  = g(0.65, this.master);
+    this.dread = g(0.70, this.master);
+
+    this.white = this.noiseBuffer(3, false);
+    this.brown = this.noiseBuffer(6, true);
+
+    this.buildWind();
+    this.buildDrone();
+
+    this.tension = 0;
+    this.nextEvent = 3;
+    this.nextBeat = 0;
+    this.nextDrip = 1.5;
+    this.lastSeg = null;
+  }
+
+  filter(type, freq, q) {
+    const f = this.ctx.createBiquadFilter();
+    f.type = type; f.frequency.value = freq; if (q !== undefined) f.Q.value = q;
+    return f;
+  }
+  panner(pan, dest) {
+    const p = this.ctx.createStereoPanner(); p.pan.value = pan; p.connect(dest); return p;
+  }
+  noiseBuffer(secs, brown) {
+    const n = Math.floor(secs * this.ctx.sampleRate), b = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
+    const d = b.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < n; i++) {
+      const w = Math.random() * 2 - 1;
+      if (brown) { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w;
+    }
+    // cross-fade the tail into the head so the loop has no click
+    const f = Math.floor(0.2 * this.ctx.sampleRate);
+    for (let i = 0; i < f; i++) { const k = i / f; d[i] = d[i] * k + d[n - f + i] * (1 - k); }
+    b.loopLength = (n - f) / this.ctx.sampleRate;
+    return b;
+  }
+  impulse(secs) {
+    const sr = this.ctx.sampleRate, n = Math.floor(secs * sr), b = this.ctx.createBuffer(2, n, sr);
+    for (let c = 0; c < 2; c++) {
+      const d = b.getChannelData(c);
+      let lp = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / sr, k = 0.75 * Math.exp(-t * 1.1) + 0.06;   // highs die first
+        lp += k * ((Math.random() * 2 - 1) - lp);
+        d[i] = lp * Math.pow(1 - i / n, 2) * Math.exp(-t * 0.9) * 0.55;
+      }
+      for (let r = 0; r < 7; r++) d[Math.floor(rand(0.015, 0.12) * sr)] += rand(-0.5, 0.5);
+    }
+    return b;
+  }
+  loop(buffer) {
+    const s = this.ctx.createBufferSource();
+    s.buffer = buffer; s.loop = true; s.loopEnd = buffer.loopLength;
+    s.start(0, rand(0, buffer.loopLength));
+    return s;
+  }
+
+  /* ---------- continuous beds ---------- */
+  buildWind() {
+    const layer = (buf, type, freq, q, vol, pan) => {
+      const f = this.filter(type, freq, q), a = this.gain(vol, null), p = this.ctx.createStereoPanner();
+      p.pan.value = pan;
+      this.loop(buf).connect(f); f.connect(a); a.connect(p); p.connect(this.wind);
+      a.connect(this.gain(0.25, this.verb));
+      return { f, a, p };
+    };
+    this.gust  = layer(this.brown, "lowpass", 380, 0.7, 0.30, 0);
+    this.howlL = layer(this.white, "bandpass", 430, 14, 0.02, -0.6);
+    this.howlR = layer(this.white, "bandpass", 640, 18, 0.01,  0.6);
+  }
+  buildDrone() {
+    const c = this.ctx;
+    const osc = (type, freq, vol, dest) => {
+      const o = c.createOscillator(); o.type = type; o.frequency.value = freq;
+      o.connect(this.gain(vol, dest)); o.start(); return o;
+    };
+    const lp = this.filter("lowpass", 220, 2);
+    lp.connect(this.dread);
+    osc("sine", 41.2, 0.13, lp);
+    osc("sine", 41.7, 0.11, lp);          // slow beating
+    osc("sawtooth", 61.7, 0.025, lp);
+    // a sour high cluster that creeps in near the crossings
+    this.sour = this.gain(0, this.dread);
+    this.sour.connect(this.gain(0.8, this.verb));
+    osc("sine", 466.2, 0.018, this.sour);
+    osc("sine", 493.9, 0.016, this.sour);
+    osc("sine", 659.3, 0.008, this.sour);
+    this.droneFilter = lp;
+  }
+
+  /* ---------- one-shot building blocks ---------- */
+  out(pan, dry, verb, echo, bus) {
+    const inp = this.gain(1, null), p = this.ctx.createStereoPanner();
+    p.pan.value = pan; inp.connect(p);
+    p.connect(this.gain(dry, bus));
+    // sends follow the bus fader, so the sliders silence the echoes too
+    const send = this.gain(bus.gain.value, null); p.connect(send);
+    send.connect(this.gain(verb, this.verb));
+    send.connect(this.gain(echo, this.echo));
+    return inp;
+  }
+  env(t, peak, attack, decay, dest) {
+    const a = this.gain(0, dest);
+    a.gain.setValueAtTime(0, t);
+    a.gain.linearRampToValueAtTime(peak, t + attack);
+    a.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+    return a;
+  }
+  burst(t, dur, type, freq, q, peak, dest, attack = 0.004) {
+    const s = this.ctx.createBufferSource(); s.buffer = this.white;
+    const f = this.filter(type, freq, q);
+    s.connect(f); f.connect(this.env(t, peak, attack, dur, dest));
+    s.start(t, rand(0, 2)); s.stop(t + attack + dur + 0.05);
+    return f;
+  }
+  tone(t, type, f0, f1, dur, peak, dest, attack = 0.004) {
+    const o = this.ctx.createOscillator(); o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(f1, 1), t + dur);
+    o.connect(this.env(t, peak, attack, dur, dest));
+    o.start(t); o.stop(t + attack + dur + 0.05);
+    return o;
+  }
+
+  /* ---------- the soldier ---------- */
+  footstep(foot, slope) {
+    const t = this.ctx.currentTime + 0.005;
+    const out = this.out(foot ? 0.14 : -0.14, 1, 0.45, 0.22, this.steps);
+    const weight = slope < 0 ? 1.25 : 1.0, bright = slope > 0 ? 1.2 : 1.0;
+    this.tone(t, "sine", 105 * rand(0.9, 1.1), 48, 0.11, 0.32 * weight, out);          // heel
+    this.burst(t, 0.045, "lowpass", 900 * bright, 0.8, 0.30 * weight, out);            // slap of leather
+    this.burst(t + 0.02, rand(0.08, 0.16), "bandpass", rand(1800, 3200) * bright, 1.2, 0.09, out, 0.02); // grit
+    if (Math.random() < 0.22) {                                                        // bronze tink
+      const f = rand(1900, 2600);
+      this.tone(t + 0.04, "sine", f, f * 0.995, 0.35, 0.020, out);
+      this.tone(t + 0.04, "sine", f * 2.76, f * 2.75, 0.2, 0.010, out);
+    } else if (Math.random() < 0.18) {                                                 // strap creak
+      this.tone(t + 0.1, "sawtooth", rand(140, 190), rand(90, 120), 0.12, 0.012, out, 0.04);
+    }
+  }
+
+  /* ---------- things in the dark ---------- */
+  growl(pan, near) {
+    const t = this.ctx.currentTime + 0.02, c = this.ctx, dur = rand(1.4, 2.4);
+    const out = this.out(pan, 0.25 + 0.4 * near, 1.1, 0.25, this.dread);
+    const mouth = this.filter("bandpass", 260, 2.2);
+    mouth.frequency.setValueAtTime(180, t);
+    mouth.frequency.linearRampToValueAtTime(420, t + dur * 0.4);
+    mouth.frequency.linearRampToValueAtTime(150, t + dur);
+    const rattle = this.gain(0.6, out);
+    const lfo = c.createOscillator(), depth = this.gain(0.4, rattle.gain);
+    lfo.frequency.value = rand(22, 31); lfo.connect(depth); lfo.start(t); lfo.stop(t + dur + 0.6);
+    mouth.connect(rattle);
+    this.tone(t, "sawtooth", rand(62, 78), 44, dur, 0.75, mouth, 0.45);
+    this.tone(t, "sawtooth", rand(93, 99), 63, dur, 0.35, mouth, 0.5);
+    this.burst(t, dur, "bandpass", 320, 1.5, 0.30, mouth, 0.4);
+  }
+  clank(pan) {                                   // metal dropped somewhere far off
+    const t = this.ctx.currentTime + 0.02;
+    const out = this.out(pan, 0.18, 1.0, 0.55, this.dread);
+    const base = rand(230, 420);
+    for (let k = 0; k < 3; k++) {
+      const at = t + k * rand(0.09, 0.2);
+      [1, 2.32, 3.91, 5.4].forEach((r, i) => this.tone(at, "sine", base * r, base * r * 0.99, 1.1 / (i + 1), 0.11 / (i + 1) / (k + 1), out));
+      this.burst(at, 0.03, "highpass", 2500, 0.7, 0.08 / (k + 1), out);
+    }
+  }
+  scrape(pan) {                                  // stone dragged over stone
+    const t = this.ctx.currentTime + 0.02, dur = rand(1.2, 2.2);
+    const out = this.out(pan, 0.3, 0.9, 0.3, this.dread);
+    const rough = this.gain(0.7, out);
+    const lfo = this.ctx.createOscillator(); lfo.type = "square"; lfo.frequency.value = rand(13, 21);
+    lfo.connect(this.gain(0.3, rough.gain)); lfo.start(t); lfo.stop(t + dur + 0.5);
+    const f = this.burst(t, dur, "bandpass", 620, 3, 0.55, rough, 0.35);
+    f.frequency.linearRampToValueAtTime(rand(280, 900), t + dur);
+  }
+  strangerSteps(pan) {                           // heavier feet that are not ours
+    const t = this.ctx.currentTime + 0.05, gap = rand(0.55, 0.75), count = 3 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < count; i++) {
+      const out = this.out(pan * (1 - i * 0.08), 0.2, 1.0, 0.5, this.dread);
+      this.tone(t + i * gap, "sine", 72, 32, 0.22, 0.5 * (0.5 + i / count * 0.5), out);
+      this.burst(t + i * gap, 0.1, "lowpass", 420, 1, 0.2, out);
+    }
+  }
+  whisper(pan) {
+    const t = this.ctx.currentTime + 0.02;
+    const out = this.out(pan, 0.5, 0.9, 0.35, this.dread);
+    let at = t;
+    for (let i = 0; i < 6; i++) {
+      const dur = rand(0.1, 0.32);
+      const f = this.burst(at, dur, "bandpass", rand(900, 2600), 7, 0.22, out, dur * 0.45);
+      f.frequency.linearRampToValueAtTime(rand(700, 3000), at + dur);
+      at += dur * rand(0.8, 1.4);
+    }
+  }
+  drip() {
+    const t = this.ctx.currentTime + 0.01, f = rand(900, 1700);
+    const out = this.out(rand(-0.9, 0.9), 0.3, 0.9, 0.6, this.wind);
+    this.tone(t, "sine", f, f * 1.9, 0.06, rand(0.03, 0.08), out);
+  }
+  heartbeat(strength) {
+    const t = this.ctx.currentTime + 0.01;
+    this.tone(t, "sine", 68, 38, 0.13, 0.42 * strength, this.dread);
+    this.tone(t + 0.21, "sine", 60, 34, 0.11, 0.28 * strength, this.dread);
+  }
+
+  /* ---------- called every frame ---------- */
+  update(dt, clock, camZ) {
+    const c = this.ctx, now = c.currentTime;
+    const lz = mod(camZ, SEG_LEN);
+    // the side passages open around lz = 6: dread builds on approach
+    const toCrossing = mod(SIDE_CENTER - lz + SEG_LEN / 2, SEG_LEN) - SEG_LEN / 2;
+    const near = Math.exp(-Math.pow((toCrossing - 2) / 4.5, 2));
+    this.tension += (near - this.tension) * Math.min(1, dt * 1.5);
+
+    const set = (p, v, tc = 0.25) => p.setTargetAtTime(v, now, tc);
+    const gust = 0.5 + 0.3 * Math.sin(clock * 0.23) + 0.2 * Math.sin(clock * 0.71 + 2);
+    const open = Math.exp(-Math.pow(toCrossing / 3.5, 2));    // draught through the crossing
+    set(this.gust.a.gain, 0.16 + 0.22 * gust + 0.25 * open);
+    set(this.gust.f.frequency, 220 + 420 * gust + 250 * open);
+    set(this.howlL.a.gain, 0.012 + 0.09 * Math.pow(Math.max(0, Math.sin(clock * 0.17 + 1)), 3) + 0.04 * open);
+    set(this.howlL.f.frequency, 390 + 130 * gust + 60 * Math.sin(clock * 0.9), 0.5);
+    set(this.howlR.a.gain, 0.006 + 0.06 * Math.pow(Math.max(0, Math.sin(clock * 0.13 + 4)), 3) + 0.03 * open);
+    set(this.howlR.f.frequency, 610 + 170 * (1 - gust) + 80 * Math.sin(clock * 0.6), 0.5);
+    set(this.sour.gain, this.tension * this.tension * 0.8, 0.8);
+    set(this.droneFilter.frequency, 160 + 260 * this.tension);
+
+    // one lurking sound as each new crossing comes into range
+    const seg = Math.floor((camZ + 6) / SEG_LEN);
+    if (this.lastSeg === null) this.lastSeg = seg;
+    else if (seg !== this.lastSeg) {
+      this.lastSeg = seg;
+      const side = Math.random() < 0.5 ? -0.9 : 0.9;
+      const pick = [() => this.growl(side, 1), () => this.whisper(side), () => this.scrape(side)];
+      pick[mod(seg, 3)]();
+      this.nextEvent = Math.max(this.nextEvent, rand(3.5, 6));
+    }
+
+    // and others at random, further away
+    if ((this.nextEvent -= dt) <= 0) {
+      const pan = rand(-0.85, 0.85), r = Math.random();
+      if (r < 0.28) this.clank(pan);
+      else if (r < 0.52) this.strangerSteps(pan);
+      else if (r < 0.70) this.scrape(pan);
+      else if (r < 0.86) this.growl(pan, 0);
+      else this.whisper(pan);
+      this.nextEvent = rand(5, 11);
+    }
+    if ((this.nextDrip -= dt) <= 0) { this.drip(); this.nextDrip = rand(0.8, 4.5); }
+    if ((this.nextBeat -= dt) <= 0) {
+      if (this.tension > 0.35) this.heartbeat(this.tension);
+      this.nextBeat = 1.05 - 0.4 * this.tension;
+    }
+  }
+}
+
+/* =====================================================================
+   PICTURE: full-screen WebGL2 quad running the temple shader
+   ===================================================================== */
+const canvas = $("view"), msg = $("msg");
+const gl = canvas.getContext("webgl2", { antialias: false, powerPreference: "high-performance" });
+let prog = null, uni = {};
+
+function fail(text) { msg.textContent = text; }
+
+function buildProgram() {
+  if (!gl) return fail("This browser does not support WebGL 2.");
+  const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); return s; };
+  const p = gl.createProgram();
+  const vs = shader(gl.VERTEX_SHADER, "#version 300 es\nvoid main(){vec2 v=vec2((gl_VertexID<<1)&2, gl_VertexID&2);gl_Position=vec4(v*2.0-1.0,0.0,1.0);}");
+  const fs = shader(gl.FRAGMENT_SHADER, $("frag").textContent.trim());
+  gl.linkProgram(p);
+  // where supported, wait for the compile without freezing the page
+  const par = gl.getExtension("KHR_parallel_shader_compile");
+  (function check() {
+    if (par && !gl.getProgramParameter(p, par.COMPLETION_STATUS_KHR)) return setTimeout(check, 100);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+      console.error(gl.getShaderInfoLog(vs), gl.getShaderInfoLog(fs), gl.getProgramInfoLog(p));
+      return fail("The temple shader failed to compile (see the console).");
+    }
+    prog = p;
+    gl.useProgram(p);
+    uni = { res: gl.getUniformLocation(p, "iResolution"), time: gl.getUniformLocation(p, "iTime"), zero: gl.getUniformLocation(p, "uZero") };
+    gl.uniform1i(uni.zero, 0);
+    msg.style.display = "none";
+  })();
+}
+
+/* ---------- resolution (the shader is heavy, so render small and scale up) ---------- */
+let scale = 0.55, frameAvg = 1 / 40, sinceAdjust = 0;
+function resize() {
+  if (recording) return;              // the video size must not change mid-take
+  const mode = $("detail").value;
+  const s = mode === "auto" ? scale : parseFloat(mode);
+  // "High" means one rendered pixel per CSS pixel, capped at about 1600 wide
+  const cap = Math.min(1, 1600 / Math.max(1, canvas.clientWidth));
+  const w = Math.max(2, Math.round(canvas.clientWidth * s * cap)), h = Math.max(2, Math.round(canvas.clientHeight * s * cap));
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+}
+function autoDetail(dt) {
+  frameAvg += (dt - frameAvg) * 0.05;
+  if ((sinceAdjust += dt) < 1.5) return;
+  sinceAdjust = 0;
+  if (frameAvg > 1 / 28) scale = Math.max(0.25, scale * 0.85);
+  else if (frameAvg < 1 / 50) scale = Math.min(1, scale * 1.1);
+}
+
+/* =====================================================================
+   LOOP
+   ===================================================================== */
+let audio = null, simTime = 0, clock = 0, last = null, paused = false, lastFall = null;
+
+function frame(ms) {
+  requestAnimationFrame(frame);
+  const dt = last === null ? 0 : Math.min(0.1, (ms - last) / 1000);
+  last = ms;
+  if (!prog) return;
+
+  if (!paused) { simTime += dt * $("pace").value / 100; clock += dt; }
+  const camZ = simTime * CAM_SPEED;
+  const solZ = camZ + SOL_AHEAD;
+
+  // A foot touches down each time the soldier passes z = n - 0.1 (see footPos)
+  const fall = Math.floor(solZ + 0.1);
+  if (audio && !paused) {
+    if (lastFall !== null && fall !== lastFall) {
+      const idx = Math.floor((fall + 0.5) / SEG_LEN);
+      const onStairs = mod(fall + 0.5, SEG_LEN) >= STEP_START;
+      audio.footstep(mod(fall, 2), onStairs ? Math.sign(levelOf(idx + 1) - levelOf(idx)) : 0);
+    }
+    audio.update(dt, clock, camZ);
+    updateStatus(camZ);
+  }
+  lastFall = fall;
+
+  if ($("detail").value === "auto" && !recording && !paused && dt > 0) autoDetail(dt);
+  resize();
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.uniform3f(uni.res, canvas.width, canvas.height, 1);
+  gl.uniform1f(uni.time, simTime);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+function updateStatus(camZ) {
+  const lz = mod(camZ + SOL_AHEAD, SEG_LEN), idx = Math.floor((camZ + SOL_AHEAD) / SEG_LEN);
+  let text = audio.tension > 0.6 ? "Something stirs in the side passage" :
+             lz >= STEP_START ? (levelOf(idx + 1) > levelOf(idx) ? "Climbing" : "Descending") : "Tread softly";
+  if ($("status").textContent !== text) $("status").textContent = text;
+}
+
+/* =====================================================================
+   RECORDING: canvas + audio -> MP4 (WebM where the browser can't do MP4)
+   ===================================================================== */
+let recording = null;
+const VIDEO_TYPES = [
+  "video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4;codecs=avc1,mp4a.40.2", "video/mp4",
+  "video/webm;codecs=vp9,opus", "video/webm"
+];
+
+function startRecording() {
+  if (recording || !prog) return;
+  if (!window.MediaRecorder || !canvas.captureStream) { $("status").textContent = "This browser cannot record"; return; }
+  startSound();
+  if (paused) togglePause();
+
+  const size = $("vsize").value;
+  if (size !== "screen") [canvas.width, canvas.height] = size.split("x").map(Number);
+  else { canvas.width -= canvas.width % 2; canvas.height -= canvas.height % 2; }   // encoders like even sizes
+
+  const stream = canvas.captureStream(30);
+  let tap = null;
+  if (audio) {
+    tap = audio.ctx.createMediaStreamDestination();
+    audio.output.connect(tap);
+    stream.addTrack(tap.stream.getAudioTracks()[0]);
+  }
+  const type = VIDEO_TYPES.find(t => MediaRecorder.isTypeSupported(t));
+  const options = { videoBitsPerSecond: 12e6, audioBitsPerSecond: 192e3 };
+  if (type) options.mimeType = type;
+
+  const chunks = [], rec = new MediaRecorder(stream, options);
+  rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  rec.onstop = () => {
+    const mime = rec.mimeType || type || "video/webm", ext = mime.includes("mp4") ? "mp4" : "webm";
+    const url = URL.createObjectURL(new Blob(chunks, { type: mime }));
+    const a = document.createElement("a");
+    a.href = url; a.download = "labyrinth." + ext;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    stream.getTracks().forEach(t => t.stop());
+    if (tap) audio.output.disconnect(tap);
+    $("status").textContent = "Saved labyrinth." + ext;
+  };
+  rec.start(1000);
+  recording = rec;
+  $("rec").textContent = "Stop (R)";
+  $("rec").classList.add("on");
+}
+function stopRecording() {
+  if (!recording) return;
+  recording.stop();
+  recording = null;
+  $("rec").textContent = "Record (R)";
+  $("rec").classList.remove("on");
+}
+const toggleRecording = () => recording ? stopRecording() : startRecording();
+
+/* =====================================================================
+   HUD AND INPUT
+   ===================================================================== */
+function applyVolumes() {
+  if (!audio) return;
+  const t = audio.ctx.currentTime;
+  [["vMaster", audio.master], ["vSteps", audio.steps], ["vWind", audio.wind], ["vDread", audio.dread]]
+    .forEach(([id, node]) => node.gain.setTargetAtTime($(id).value / 100, t, 0.05));
+}
+function startSound() {
+  if (!audio) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) { audio = new Soundscape(new AC()); applyVolumes(); }
+  }
+  if (audio && !paused) audio.ctx.resume();
+  $("start").style.display = "none";
+}
+function setHud(hidden) {
+  $("hud").classList.toggle("hidden", hidden);
+  if (!hidden) $("show").classList.remove("visible");
+  poke();
+}
+const hudHidden = () => $("hud").classList.contains("hidden");
+
+function togglePause() {
+  paused = !paused;
+  $("pause").textContent = paused ? "Resume" : "Pause";
+  if (recording) paused ? recording.pause() : recording.resume();
+  if (audio) paused ? audio.ctx.suspend() : audio.ctx.resume();
+}
+function toggleFull() {
+  const el = document.documentElement;
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+}
+
+let idleTimer = 0;
+function poke() {
+  document.body.classList.remove("idle");
+  clearTimeout(idleTimer);
+  if (hudHidden()) $("show").classList.add("visible");
+  idleTimer = setTimeout(() => {
+    $("show").classList.remove("visible");
+    if (hudHidden()) document.body.classList.add("idle");
+  }, 2200);
+}
+
+$("enter").addEventListener("click", startSound);
+canvas.addEventListener("click", startSound);
+$("hide").addEventListener("click", e => { startSound(); e.target.blur(); setHud(true); });
+$("show").addEventListener("click", () => { startSound(); setHud(false); });
+$("pause").addEventListener("click", () => { startSound(); togglePause(); });
+$("full").addEventListener("click", toggleFull);
+$("rec").addEventListener("click", e => { e.target.blur(); toggleRecording(); });
+["vMaster", "vSteps", "vWind", "vDread"].forEach(id => $(id).addEventListener("input", () => { startSound(); applyVolumes(); }));
+addEventListener("pointermove", poke);
+addEventListener("pointerdown", poke);
+addEventListener("keydown", e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  const k = e.key.toLowerCase();
+  if (k === "h") { startSound(); setHud(!hudHidden()); }
+  else if (k === "f") toggleFull();
+  else if (k === "r") toggleRecording();
+  else if (k === " " && !/^(BUTTON|SELECT|INPUT)$/.test(e.target.tagName)) { e.preventDefault(); startSound(); togglePause(); }
+});
+document.addEventListener("visibilitychange", () => {
+  last = null;
+  if (document.hidden) stopRecording();     // hidden tabs stop drawing
+  if (audio) document.hidden ? audio.ctx.suspend() : (!paused && audio.ctx.resume());
+});
+canvas.addEventListener("webglcontextlost", e => { e.preventDefault(); prog = null; fail("The graphics context was lost. Reload the page."); msg.style.display = "flex"; });
+
+buildProgram();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
